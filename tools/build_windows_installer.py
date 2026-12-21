@@ -75,7 +75,7 @@ def build_pyinstaller() -> None:
 def compile_uninstaller(csc: Path) -> Path:
     out = INST_DIR / "Uninstall.exe"
     run([
-        str(csc), "/nologo", "/target:winexe", "/platform:anycpu", "/optimize+", "/codepage:65001",
+        str(csc), "/nologo", "/nowarn:1607", "/target:winexe", "/platform:anycpu", "/optimize+", "/codepage:65001",
         f"/win32icon:{ROOT / 'assets' / 'flexcolor_reborn.ico'}",
         f"/win32manifest:{ROOT / 'tools' / 'installer' / 'installer.manifest'}",
         f"/out:{out}",
@@ -125,7 +125,7 @@ def compile_setup(csc: Path, payload: Path) -> Path:
     DIST.mkdir(parents=True, exist_ok=True)
     out = DIST / f"FlexColor_Reborn_Setup_v{__version__}.exe"
     run([
-        str(csc), "/nologo", "/target:winexe", "/platform:anycpu", "/optimize+", "/codepage:65001",
+        str(csc), "/nologo", "/nowarn:1607", "/target:winexe", "/platform:anycpu", "/optimize+", "/codepage:65001",
         f"/win32icon:{ROOT / 'assets' / 'flexcolor_reborn.ico'}",
         f"/win32manifest:{ROOT / 'tools' / 'installer' / 'installer.manifest'}",
         f"/resource:{payload},payload.zip",

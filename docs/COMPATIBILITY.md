@@ -110,7 +110,7 @@
 | 图库与批量任务 | ✅ | 图库条目 id=`sha1(normcase resolved path)[:12]`；文件夹递归导入上限 5000；移除/清空只改索引不删源文件；批量导出重名自动加 `_2`、`_3` 不覆盖；批量任务串行执行，期间可经无锁 `/api/progress` 查询进度 |
 | 并发 | ✅ | `ThreadingHTTPServer` + `RLock`，操作串行；没有多用户/多会话隔离 |
 | 超大 3F（>1 亿像素）的内存占用 | ⚠️ | 交互打开只取轻量预览（IFD2 / IFD0 抽样），不载入整幅 raw；导出/另存 3F 时才懒加载整幅 raw 并缓存（uint16，2 字节/样本），1.2 亿像素约 0.7 GB，全分辨率显影/导出可能另占数 GB 内存 |
-| Windows / macOS / Linux | ✅ | 模拟器、3F、显影、Web、CLI 全平台；macOS 提供 arm64 / x64 原生 `.app` / `.dmg` / `.zip` 安装包（v1.4.4）：`fcr/desktop.py` 使用 `~/Library/Application Support/FlexColor Reborn` 与 POSIX 文件锁，`fcr/dialogs.py` 用 `osascript` 原生多选文件/文件夹，系统主题读取 `defaults read -g AppleInterfaceStyle`，快捷键 ⌘O/⌘S/⌘E；ad-hoc 签名，首次打开需右键打开或移除 quarantine；`win_scsi.py` 实机 SCSI 传输仅 Windows |
+| Windows / macOS / Linux | ✅ | 模拟器、3F、显影、Web、CLI 全平台；macOS 提供 arm64 / x64 原生 `.app` / `.dmg` / `.zip` 安装包（v4.8.9.1.3，统一版本号）：`fcr/desktop.py` 使用 `~/Library/Application Support/FlexColor Reborn` 与 POSIX 文件锁，`fcr/dialogs.py` 用 `osascript` 原生多选文件/文件夹，系统主题读取 `defaults read -g AppleInterfaceStyle`，快捷键 ⌘O/⌘S/⌘E；ad-hoc 签名，首次打开需右键打开或移除 quarantine；`win_scsi.py` 实机 SCSI 传输仅 Windows |
 | 在 Windows 上以中文路径工作 | ✅ | 全链路 `pathlib` + UTF-8；实测中文与含空格路径正常 |
 
 ## 5. 已实测环境与结果
@@ -122,10 +122,11 @@
 - **CLI 冒烟**：`info`、`develop`（16-bit TIFF、JPEG、PNG）、`make3f`、`scan --simulate chart`、`firmware --plan`、`doctor` 全部通过。
 - **内置示例**：`examples/demo_848.fff` 为 2244×1683 · 950 dpi · 6×4.5 · take 3 · 24.97 MB（26,183,813 B），由 `assets/demo_scene.jpg` 模拟扫描生成。
 
-### 5.1 v1.4.4（macOS 本地版）验证
+### 5.1 v4.8.9.1.3（macOS 本地版，统一版本号）验证
 
 - **Windows 11 本机**：`python -m unittest discover -s tests` → **103 项运行：101 通过、2 跳过**（macOS 上 POSIX 文件锁用例会执行，因此 102 通过、1 跳过）。新增 `tests/test_macos.py` 19 项覆盖 `fcr/desktop.py` 的 macOS/Linux 路径与浏览器探测、`osascript` 对话框解析/取消、`defaults` 主题读取与超时、⌘ 快捷键/帮助/构建脚本与 CI 静态契约。固件断言在无 `FCR_FIRMWARE_DIR` 时改为显式降级断言（公开仓库不附带原厂固件）。
-- **macOS 真实构建**：由 GitHub Actions `Build macOS` 工作流在 `macos-latest`（arm64）与 `macos-15-intel`（x64）上执行 `tools/build_macos.py` → ad-hoc `codesign --verify --deep --strict` → `tools/macos_smoke.py`（`--no-browser` 启动 `.app`，校验 `/api/state` 版本 1.4.4、`system_dark` 为布尔值、示例释放、`/` 与 `/static/app.js`）→ `ditto` 解压 zip 二次验签 → `hdiutil imageinfo`；结论与 SHA-256 以 Release `v4.8.9.1.2` 的 `SHA256SUMS.txt` 与 CI 运行记录为准。
+- **浏览器 UI 冒烟（v4.8.9.1.3，Windows 11）**：Edge headless + CDP（`tools/ui_smoke.py`）→ **65 / 65 通过**，无未捕获 JS 异常，输出 **19 张**界面截图；关于对话框与页脚均显示 `v4.8.9.1.3`。
+- **macOS 真实构建**：由 GitHub Actions `Build macOS` 工作流在 `macos-latest`（arm64）与 `macos-15-intel`（x64）上执行 `tools/build_macos.py` → ad-hoc `codesign --verify --deep --strict` → `tools/macos_smoke.py`（`--no-browser` 启动 `.app`，校验 `/api/state` 版本 4.8.9.1.3、`system_dark` 为布尔值、示例释放、`/` 与 `/static/app.js`）→ `ditto` 解压 zip 二次验签 → `hdiutil imageinfo`；结论与 SHA-256 以 Release `v4.8.9.1.3` 的 `SHA256SUMS.txt` 与 CI 运行记录为准。
 - **未在真实 Mac 人工验证的部分**：`osascript` 文件对话框的实际桌面交互、无 Chromium 浏览器时默认浏览器回退与 `osascript` 提示框、Gatekeeper 首次右键打开流程；这些逻辑有单元测试模拟覆盖，但最终体验建议在 Mac 上实测一次。
 - **限制**：macOS 版不提供原厂 Flextight 848 实机 SCSI 传输（`win_scsi.py` 仅在 Windows 生效）；没有 Apple Developer ID，`.app` 为 ad-hoc 签名，不含公证（notarization）。
 

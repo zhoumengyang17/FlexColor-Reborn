@@ -104,8 +104,8 @@ class ModernLibraryHttpTests(unittest.TestCase):
     def test_01_initial_state_static_contract_and_version(self):
         status, st = get_json(self.base + "/api/state")
         self.assertEqual(status, 200)
-        self.assertEqual(__version__, "1.4.4")
-        self.assertEqual(st["app"]["version"], "1.4.4")
+        self.assertEqual(__version__, "4.8.9.1.3")
+        self.assertEqual(st["app"]["version"], "4.8.9.1.3")
         self.assertEqual(st["library_count"], 1)
         self.assertEqual(st["active_id"], st["library"][0]["id"])
         self.assertTrue(st["library"][0]["active"])
@@ -129,7 +129,7 @@ class ModernLibraryHttpTests(unittest.TestCase):
                        'id="btn-batch-export"', 'id="modal-batch-export"', 'id="modal-confirm"',
                        'id="btn-export-top"', 'id="btn-theme-cycle"', 'id="btn-theme-label"',
                        'data-cmd="theme-light"', 'data-cmd="theme-dark"', 'data-cmd="theme-auto"',
-                       'data-theme="light"', 'data-theme-mode="light"', 'v1.4.4',
+                       'data-theme="light"', 'data-theme-mode="light"', 'v4.8.9.1.3',
                        'id="density-pick-gray"', 'id="density-pick-clear-gray"',
                        'id="density-gray-status"', 'id="gray-marker"',
                        'data-density-pick="gray"'):

@@ -1,6 +1,21 @@
 # Changelog
 
-本项目遵循语义化版本。所有日期为本地日期（UTC+8）。
+历史条目保留当时的 `1.4.x` 内部版本号；自 `4.8.9.1.3` 起，应用与 Release 标签统一使用哈苏原版 FlexColor 4.8.9.1 追加一位的版本线。所有日期为本地日期（UTC+8）。
+
+## [4.8.9.1.3] — 2026-12-21
+
+**统一版本号发布**：本地应用（`fcr.__version__`、界面页脚与关于对话框、CLI/API、`pyproject.toml`）、Windows 安装包 / 便携版文件名与 PE 版本资源、安装与卸载向导（注册表 `DisplayName` / `DisplayVersion`）、macOS `Info.plist`、文档以及 GitHub Release 标签全部统一为 **`4.8.9.1.3` / `v4.8.9.1.3`**，不再使用独立的 `1.4.x` 内部版本号。功能与 1.4.4（Release `v4.8.9.1.2`）一致，差异仅为版本号统一与重新构建。
+
+### 变更
+
+- `fcr/__init__.py`、`pyproject.toml`、`fcr/web/index.html`、`tests/test_library_modern.py`、`tools/ui_smoke.py` 统一为 `4.8.9.1.3` / `v4.8.9.1.3`。
+- Windows 版本资源（`tools/version_info.txt`、`tools/installer/Setup.cs`、`Uninstall.cs`）：PE / .NET 的 4 段定长数值字段（`filevers` / `prodvers` / `AssemblyVersion`）固定为 `4.8.9.1`；`FileVersion` / `ProductVersion` 字符串、`AssemblyFileVersion`、`AssemblyInformationalVersion`、安装界面与 `DisplayVersion` 均为完整 `4.8.9.1.3`。
+- 文档（`README.md`、`README.en.md`、`docs/ARCHITECTURE.md`、`docs/COMPATIBILITY.md`、`SECURITY.md`）同步统一版本号与产物文件名；英文 README 下载表改为文件名 / 平台并指向 Release 的 `SHA256SUMS.txt`，避免在源码中固化产物大小与哈希。
+- 历史 Release `v4.8.9.1.1`、`v4.8.9.1.2` 与历史条目保持原样，不覆盖、不删除。
+
+### 验证
+
+- Windows 11 本机全量单元测试 **103 项：101 通过、2 跳过**；Windows 安装 / 卸载 / 便携版实际构建并验收；macOS arm64 / x64 由 `Build macOS` 工作流重新构建、签名、冒烟并校验产物；全部 Release 附件实际下载核对 SHA-256。
 
 ## [1.4.4] — 2026-12-21
 
