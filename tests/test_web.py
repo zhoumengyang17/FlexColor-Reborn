@@ -195,7 +195,7 @@ class WebTests(unittest.TestCase):
         self.assertEqual((r["width"], r["height"]), (2244, 1683))
         p = Path(r["path"])
         self.assertTrue(p.exists())
-        self.assertEqual(p.parent, out_dir)
+        self.assertTrue(os.path.samefile(p.parent, out_dir))
         with Image.open(p) as im:
             self.assertEqual(im.format, "JPEG")
             self.assertEqual(im.size, (2244, 1683))
@@ -248,7 +248,7 @@ class WebTests(unittest.TestCase):
         saved = resp["saved"]
         p = Path(saved["path"])
         self.assertTrue(p.exists())
-        self.assertEqual(p.parent, self.proj / "out")
+        self.assertTrue(os.path.samefile(p.parent, self.proj / "out"))
         self.assertEqual(p.suffix, ".fff")
         self.assertEqual(resp["file"]["name"], p.name)
         self.assertEqual(resp["file"]["metadata"]["EditedBy"].split()[0], "FlexColor")
