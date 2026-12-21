@@ -19,12 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
----
-
-Note: This license applies only to the original source code and documentation
-of FlexColor Reborn. It does not grant any rights to the "FlexColor",
-"Hasselblad", "Imacon" or "Flextight" trademarks, nor to any file, firmware,
-ICC profile or binary from the original vendor software. This project is an
-independent clean-room reimplementation and is not affiliated with or
-endorsed by Hasselblad / Imacon.
