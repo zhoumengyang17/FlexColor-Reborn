@@ -96,6 +96,67 @@ class WebTests(unittest.TestCase):
         self.assertIn("icon", ctype)
         self.assertTrue(raw.startswith(b"\x00\x00\x01\x00"))
 
+    def test_i18n_static_assets_and_selector(self):
+        status, _ct, html = http("GET", self.base + "/")
+        self.assertEqual(status, 200)
+        html = html.decode("utf-8")
+        self.assertIn('/static/i18n-data.js', html)
+        self.assertIn('/static/i18n.js', html)
+        self.assertIn('id="lang-select"', html)
+        for lang in ('zh-CN', 'zh-TW', 'en', 'ja', 'ar', 'fr', 'ru', 'es'):
+            self.assertIn(f'value="{lang}"', html)
+        for path in ('/static/i18n.js', '/static/i18n-data.js'):
+            status, ctype, raw = http("GET", self.base + path)
+            self.assertEqual(status, 200, path)
+            self.assertIn('javascript', ctype)
+            self.assertGreater(len(raw), 1000)
+        status, _ct, raw = http("GET", self.base + "/static/i18n-data.js")
+        js = raw.decode('utf-8')
+        self.assertIn('window.FCR_I18N_DATA', js)
+        payload = json.loads(js.split('window.FCR_I18N_DATA = ', 1)[1].rstrip().rstrip(';'))
+        self.assertEqual(set(payload['strings']), {'zh-TW', 'en', 'ja', 'ar', 'fr', 'ru', 'es'})
+        self.assertEqual(set(payload['blocks']), {'zh-TW', 'en', 'ja', 'ar', 'fr', 'ru', 'es'})
+        for lang in ('zh-TW', 'en', 'ja', 'ar', 'fr', 'ru', 'es'):
+            self.assertEqual(len(payload['blocks'][lang]), 13, lang)
+            self.assertNotIn('[[', ''.join(payload['blocks'][lang].values()), lang)
+
+    def test_ui_language_api_and_persistence(self):
+        status, st = get_json(self.base + "/api/state")
+        self.assertEqual(status, 200)
+        self.assertEqual(st.get("ui_language"), "zh-CN")
+
+        for lang in ("zh-TW", "en", "ja", "ar", "fr", "ru", "es"):
+            status, res = post_json(self.base + "/api/language", {"language": lang})
+            self.assertEqual(status, 200, (lang, res))
+            self.assertEqual(res, {"ok": True, "ui_language": lang})
+            status, st = get_json(self.base + "/api/state")
+            self.assertEqual(st["ui_language"], lang)
+
+        # 别名与读写同一状态
+        status, res = post_json(self.base + "/api/language", {"language": "zh-Hant"})
+        self.assertEqual(status, 200)
+        self.assertEqual(res["ui_language"], "zh-TW")
+        status, res = post_json(self.base + "/api/language", {"lang": "en-US"})
+        self.assertEqual(status, 200)
+        self.assertEqual(res["ui_language"], "en")
+
+        # 非法值拒绝且不改变当前值
+        status, res = post_json(self.base + "/api/language", {"language": "de-DE"})
+        self.assertEqual(status, 400)
+        self.assertIn("不支持的界面语言", res.get("error", ""))
+        status, st = get_json(self.base + "/api/state")
+        self.assertEqual(st["ui_language"], "en")
+
+        # 持久化到 library.json
+        lib = self.proj / "out" / "library" / "library.json"
+        self.assertTrue(lib.exists())
+        saved = json.loads(lib.read_text(encoding="utf-8"))
+        self.assertEqual(saved.get("ui_language"), "en")
+
+        # 恢复默认，避免影响其它测试
+        status, _ = post_json(self.base + "/api/language", {"language": "zh-CN"})
+        self.assertEqual(status, 200)
+
     # ---- 启动状态 ----
     def test_initial_state(self):
         status, st = get_json(self.base + "/api/state")

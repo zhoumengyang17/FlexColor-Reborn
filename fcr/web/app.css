@@ -18,7 +18,7 @@
   --sel: #3399ff;
   --sel-brd: #2c6da3;
   --blue-btn: #2f7fc4;
-  --font: Tahoma, "SimSun", "宋体", "Microsoft YaHei", sans-serif;
+  --font: Tahoma, "SimSun", "宋体", "Microsoft YaHei", "Yu Gothic UI", "Noto Sans Arabic", "Segoe UI", sans-serif;
   --mono: Consolas, "Courier New", "NSimSun", monospace;
 }
 
@@ -2895,3 +2895,68 @@ html[data-theme="dark"] .fs-empty { background: #1d1d1d; color: #989898; }
 /* 深色下批量导出等弹窗内的提示文字保持足够对比度 */
 html[data-theme="dark"] .dlg-heading { color: #f0f0f0; }
 html[data-theme="dark"] .confirm-message { color: #e2e2e2; }
+
+/* ==========================================================================
+   界面语言选择器与 RTL（阿拉伯语）适配
+   ========================================================================== */
+.lang-picker {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 23px;
+  margin: auto 4px auto 0;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  color: var(--text);
+  flex: none;
+}
+.lang-picker:hover {
+  background: #e5f1fb;
+  border-color: #7da2ce;
+}
+.lang-picker .ico { opacity: .85; flex: none; }
+#lang-select {
+  height: 19px;
+  width: 106px;
+  max-width: 106px;
+  padding: 0 2px;
+  font: inherit;
+  font-size: 11px;
+  line-height: 17px;
+  background: #ffffff;
+  color: #000000;
+  border: 1px solid var(--field-brd);
+  border-radius: 0;
+}
+html[data-theme="dark"] .lang-picker:hover { background: #24425f; border-color: #4a7aa8; }
+html[data-theme="dark"] #lang-select { background: #1d1d1d; color: #e6e6e6; border-color: #566b80; }
+html[dir="rtl"] .lang-picker { margin: auto 0 auto 4px; }
+html[dir="rtl"] .lang-picker #lang-select { direction: ltr; }
+html[dir="rtl"] body { direction: rtl; }
+html[dir="rtl"] .menu-drop { left: auto; right: 0; }
+html[dir="rtl"] .menu-item { text-align: right; padding: 3px 22px 3px 18px; }
+html[dir="rtl"] .menu-item .mi-key { direction: ltr; unicode-bidi: embed; }
+html[dir="rtl"] input[type="range"],
+html[dir="rtl"] input[type="number"],
+html[dir="rtl"] .lv-input,
+html[dir="rtl"] .mono,
+html[dir="rtl"] code,
+html[dir="rtl"] .help-url,
+html[dir="rtl"] .rc-path {
+  direction: ltr;
+  unicode-bidi: embed;
+}
+html[dir="rtl"] .help-url { display: inline-block; }
+html[dir="rtl"] .help-body, html[dir="rtl"] .modal-body { text-align: right; }
+html[dir="rtl"] .help-table th, html[dir="rtl"] .help-table td { text-align: right; }
+html[dir="rtl"] .right-panel input[type="range"] { direction: ltr; }
+
+/* ---------- 本地化布局自适应（长译文不遮挡、不裁切） ---------- */
+html:not([data-lang="zh-CN"]) .tabs { flex-wrap: wrap; }
+html:not([data-lang="zh-CN"]) .tab { flex: 0 1 auto; min-width: 0; padding: 1px 7px; }
+html:not([data-lang="zh-CN"]) .form-row label { width: auto; min-width: 42px; max-width: 92px; }
+html:not([data-lang="zh-CN"]) .form-row { margin-bottom: 5px; }
+html[data-lang="ru"] .btn.big { font-size: 10px; padding: 2px 4px; gap: 3px; }
+html[data-lang="fr"] .btn.big, html[data-lang="es"] .btn.big, html[data-lang="ar"] .btn.big { padding: 2px 5px; }
+html[dir="rtl"] .select { background-position: left 4px center; padding-right: 4px; padding-left: 20px; }
+html:not([data-lang="zh-CN"]) .size-grid { grid-template-columns: minmax(40px, max-content) minmax(0, 1fr); }

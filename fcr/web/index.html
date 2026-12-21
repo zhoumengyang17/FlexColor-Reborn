@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="light" data-theme-mode="light">
+<html lang="zh-CN" dir="ltr" data-lang="zh-CN" data-theme="light" data-theme-mode="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>FlexColor Reborn · 3F 显影工作台</title>
 <script>
-/* 在样式加载前恢复上次选择的外观主题，避免启动闪白 / 闪黑 */
+/* 在样式加载前恢复上次选择的外观主题与界面语言，避免启动闪白 / 闪黑与方向跳动 */
 (function () {
   var m = 'light';
   try { m = localStorage.getItem('fcr.themeMode') || 'light'; } catch (e) {}
@@ -14,6 +14,13 @@
   var dark = m === 'dark' || (m === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.setAttribute('data-theme-mode', m);
   document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+  var langs = ['zh-CN', 'zh-TW', 'en', 'ja', 'ar', 'fr', 'ru', 'es'];
+  var lang = 'zh-CN';
+  try { lang = localStorage.getItem('fcr.lang') || document.documentElement.lang || 'zh-CN'; } catch (e) {}
+  if (langs.indexOf(lang) < 0) lang = 'zh-CN';
+  document.documentElement.lang = lang;
+  document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+  document.documentElement.setAttribute('data-lang', lang);
 })();
 </script>
 <link rel="icon" href="/favicon.ico">
@@ -197,6 +204,10 @@
     <circle cx="8" cy="8" r="5.1" fill="none" stroke="currentColor" stroke-width="1.3"/>
     <path d="M8 2.9a5.1 5.1 0 0 0 0 10.2z" fill="currentColor"/>
   </symbol>
+  <symbol id="i-lang" viewBox="0 0 16 16">
+    <circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.1"/>
+    <path d="M2.7 8h10.6M8 2.4c1.7 1.6 2.6 3.5 2.6 5.6S9.7 12 8 13.6M8 2.4C6.3 4 5.4 5.9 5.4 8S6.3 12 8 13.6" fill="none" stroke="currentColor" stroke-width="1"/>
+  </symbol>
 </svg>
 
 <div id="app" class="app-window">
@@ -311,6 +322,19 @@
       </div>
     </div>
     <div class="menubar-spacer"></div>
+    <label class="lang-picker" title="界面语言">
+      <svg class="ico" width="15" height="15"><use href="#i-lang"/></svg>
+      <select id="lang-select" data-i18n-skip aria-label="界面语言">
+        <option value="zh-CN">简体中文</option>
+        <option value="zh-TW">繁體中文</option>
+        <option value="en">English</option>
+        <option value="ja">日本語</option>
+        <option value="ar">العربية</option>
+        <option value="fr">Français</option>
+        <option value="ru">Русский</option>
+        <option value="es">Español</option>
+      </select>
+    </label>
     <button type="button" class="menubar-help theme-cycle" id="btn-theme-cycle" title="外观主题：点击切换（浅色 → 深色 → 自适应）">
       <svg class="ico" width="15" height="15"><use href="#i-theme"/></svg>
       <span id="btn-theme-label">浅色</span>
@@ -476,7 +500,7 @@
       </div>
       <div class="left-foot">
         <svg class="ico" width="12" height="12"><use href="#i-check"/></svg>
-        <span>FlexColor Reborn {{APP_VERSION}} · 洁净室重写</span>
+        <span>FlexColor Reborn {{APP_VERSION}} · </span><span>洁净室重写</span>
       </div>
     </aside>
 
@@ -1343,18 +1367,18 @@
       <button type="button" class="dlg-close" data-close="modal-density-help" aria-label="关闭">×</button>
     </div>
     <div class="modal-body help-body">
-      <div class="help-lead">
+      <div class="help-lead" data-i18n-block="help-lead">
         <div class="dlg-heading">从“为什么发橙”到“逐通道对齐到 95/685”</div>
         <p>本页是 FlexColor Reborn 内置的去色罩技术说明，整合了小红书笔记《很多朋友对去色罩还是很头疼》（作者 Mo0OLi，2025-06-24 发布、2025-09-03 最后更新）的正文、8 张配图、正文引用的 Cineon 理论，以及该笔记全部 104 条评论（33 条一级评论 + 71 条回复）中公开讨论的方法、修正与边界；并补充了 Photoshop 色阶/曲线灰点吸管的公开概念说明及本软件“吸取灰点”的可选中性校准公式。所有算法为本项目按公开数学独立实现，不复制任何 GPL 源码、Adobe 代码或资源。</p>
       </div>
 
-      <section class="help-section">
+      <section class="help-section" data-i18n-block="help-s1">
         <h3>一、色罩是什么，为什么普通白平衡不够</h3>
         <p>彩色负片的片基不是透明的，而是带橙黄色。扫描仪或相机翻拍时，光线穿过片基和染料层，蓝通道被片基吸收得最多、红通道最少，因此同一块未曝光片基在 RAW 里呈现明显偏橙的 R &gt; G &gt; B。这个由片基和染料层叠加产生的整体偏色就是“色罩”（orange mask）。</p>
         <p>它不是一个固定的 RGB 偏移：不同通道的密度不同、反差也不同。直接在显示 RGB 里拉白平衡或找灰点，不能替代密度域逐通道对齐，容易把高光和暗部一起带偏；在密度域按通道分别对齐黑白场，才能把“片基造成的色罩”和“场景本身的颜色”分开。完成密度对齐之后，若仍因光源色温、镜头或胶片批次留下轻微偏色，再用“吸取灰点”做可选的最终中性校正——这与 Photoshop 色阶/曲线里的灰点吸管思路一致，详见第四节。</p>
       </section>
 
-      <section class="help-section">
+      <section class="help-section" data-i18n-block="help-s2">
         <h3>二、理论基础：密度域与 Cineon 对数编码</h3>
         <p>胶片扫描仪测到的是透射率 T，而胶片特性通常用密度 D 描述：</p>
         <div class="help-formula">D = log10(1 / T) = −log10(T)</div>
@@ -1371,7 +1395,7 @@
         <p class="help-note">为什么必须在密度域：NamiColor 的作者说明扫描仪测的是透射率，输入需先取 log10 转到密度域；线性/透射率域里各通道曲率不同，很难用统一 gain 对齐；常规 gamma 修正只是对数的近似。NamiColor 3.1 源码注释用 <b>93/1023</b> 做 postLift，与理论/笔记中的 <b>95/1023</b> 相差 2 码；本软件采用 95 作为片基锚点，并允许 ±32 码黑位偏移做微调。</p>
       </section>
 
-      <section class="help-section">
+      <section class="help-section" data-i18n-block="help-s3">
         <h3>三、本软件实现的完整公式</h3>
         <p>对每个通道 c ∈ {R, G, B}：</p>
         <ol class="help-list">
@@ -1386,7 +1410,7 @@
         <p>这一步的物理意义：片基在每个通道的密度不同，把每个通道“自己的片基”都映到同一个 95，橙色色罩就在密度域被逐通道抵消；白场同时映到 685，三通道反差也被拉到同一尺度。之后再做曝光、对比、饱和、色温等个性化调整，就不会破坏去色罩结果。</p>
       </section>
 
-      <section class="help-section">
+      <section class="help-section" data-i18n-block="help-s4">
         <h3>四、可选补充：灰点吸管（对应 Photoshop 色阶/曲线流程）</h3>
         <p>Photoshop 的色阶（Levels）与曲线（Curves）都提供黑、灰、白三个吸管；用灰点吸管点击画面中应为中性灰的区域后，Photoshop 会调整中间调并中和整体色偏，使该点三通道趋于相等。Adobe 官方帮助对它的描述是“resets midtones and removes the color cast throughout the image”，并建议选择路面、云、阴影里的白色织物等本应中性灰的区域。本软件的“吸取灰点”把这一思路放进密度域去色罩流程：<b>先做片基/白场逐通道密度对齐，再用灰点吸管处理残余偏色</b>，两者互不替代。</p>
         <ul class="help-list">
@@ -1400,7 +1424,7 @@
         <p class="help-note">灰点吸管是“假设该区域应为中性灰”的校正：同一张照片点不同位置会得到不同的整体色偏，效果取决于选点；它不能修复局部混合光，也不能替代“片基必须露出 + 白场参考”的密度域去色罩步骤。本软件保留 Adobe 官方帮助链接供核对概念（见第十二节），实现与界面为本项目独立编写。</p>
       </section>
 
-      <section class="help-section">
+      <section class="help-section" data-i18n-block="help-s5">
         <h3>五、笔记原始工作流与本软件的对应关系</h3>
         <table class="help-table">
           <thead><tr><th>笔记步骤（DaVinci + NamiColor 3.0）</th><th>本软件对应功能</th></tr></thead>
@@ -1417,7 +1441,7 @@
         <p>笔记作者给出的示例滑块值（Master Gain −0.333、Master Shift −0.493、R Gain 0.183、R Shift −0.121、G Gain 0.000、G Shift 0.016、B Gain −0.083、B Shift −0.372）只是其某一帧的示例，不应写死为默认值；本软件默认自动对齐，再用手动增益/偏移微调。</p>
       </section>
 
-      <section class="help-section">
+      <section class="help-section" data-i18n-block="help-s6">
         <h3>六、对齐判据与操作要点</h3>
         <ul class="help-list">
           <li><b>片基必须露出</b>：评论区“模拟现象”指出第三步“不要将片基露出”不妥，片基是 Dmin 的参照，三通道 95 应落在片基处；作者回复“收到”，正文修正 5 也采纳。本软件的“吸取片基”即在未曝光片基上取样，成片阶段再裁掉边缘。</li>
@@ -1429,7 +1453,7 @@
         </ul>
       </section>
 
-      <section class="help-section">
+      <section class="help-section" data-i18n-block="help-s7">
         <h3>七、输入边界：什么能用、什么不能</h3>
         <ul class="help-list">
           <li><b>可以</b>：3F 线性 14-bit 原片；相机翻拍 RAW 转出的 scene-linear 16-bit TIFF；扫描仪直出的线性 TIFF；FlexColor 导出的 16-bit TIFF。</li>
@@ -1440,7 +1464,7 @@
         </ul>
       </section>
 
-      <section class="help-section">
+      <section class="help-section" data-i18n-block="help-s8">
         <h3>八、输出色彩管理与“导出发灰”</h3>
         <ul class="help-list">
           <li><b>sRGB / Rec.709</b>：本软件完整执行 Cineon → 线性 → 显示 OETF；sRGB 导出会嵌入 sRGB ICC。评论区有人把最后节点设为 sRGB 仍发灰，作者建议参考另一篇说明或加节点转 sRGB——本质上都是要补全最后一步显示转换；本软件在预览和导出时都会执行，避免这条坑。</li>
@@ -1450,7 +1474,7 @@
         </ul>
       </section>
 
-      <section class="help-section">
+      <section class="help-section" data-i18n-block="help-s9">
         <h3>九、与 NLP 等一键方案的对比及适用策略</h3>
         <ul class="help-list">
           <li>作者在评论区说：相对于本方法，NLP “唯一的优点就是能一键”；另有用户说 NLP 适合批量处理。</li>
@@ -1460,7 +1484,7 @@
         </ul>
       </section>
 
-      <section class="help-section">
+      <section class="help-section" data-i18n-block="help-s10">
         <h3>十、评论区里的工程坑与边界</h3>
         <ul class="help-list">
           <li><b>NamiColor 版本</b>：有用户下载到 <code>NamiColor_dev.c</code> 源码并改名成 <code>.dctl</code> 报错；作者提示搜索 “namicolor release” 下载发布版，DCTL 都放 DaVinci 的 LUT 文件夹，Windows / macOS 通用。本软件不需要安装 DCTL；这是使用外部 Resolve 工作流时的注意事项。</li>
@@ -1471,7 +1495,7 @@
         </ul>
       </section>
 
-      <section class="help-section">
+      <section class="help-section" data-i18n-block="help-s11">
         <h3>十一、参数速查</h3>
         <table class="help-table">
           <thead><tr><th>参数</th><th>作用</th><th>建议</th></tr></thead>
@@ -1490,7 +1514,7 @@
         </table>
       </section>
 
-      <section class="help-section">
+      <section class="help-section" data-i18n-block="help-s12">
         <h3>十二、参考来源与洁净室说明</h3>
         <ul class="help-list help-sources">
           <li>目标笔记：Mo0OLi《很多朋友对去色罩还是很头疼》，小红书，2025-06-24 发布，2025-09-03 最后更新，页面显示 579 赞 / 754 收藏 / 104 条评论。<br><span class="help-url">https://www.xiaohongshu.com/explore/685add080000000013011cd2</span></li>
@@ -1518,6 +1542,8 @@
 </div>
 
 <div class="toast-root" id="toast-root" aria-live="polite"></div>
+<script src="/static/i18n-data.js"></script>
+<script src="/static/i18n.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

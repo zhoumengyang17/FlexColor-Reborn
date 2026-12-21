@@ -139,6 +139,7 @@ def _stats_from_u8(out8: np.ndarray) -> dict[str, Any]:
 
 
 THEME_MODES = ("light", "dark", "auto")
+UI_LANGUAGES = ("zh-CN", "zh-TW", "en", "ja", "ar", "fr", "ru", "es")
 
 
 def system_prefers_dark() -> bool | None:
@@ -206,6 +207,7 @@ class AppState:
         self.library: list[dict[str, Any]] = []
         self.active_id: str | None = None
         self.theme_mode: str = "light"
+        self.ui_language: str = "zh-CN"
         self._thumbs: dict[str, bytes] = {}
         self.library_dir = self.out_dir / "library"
         self.library_file = self.library_dir / "library.json"
@@ -333,6 +335,9 @@ class AppState:
             tm = data.get("theme_mode")
             if tm in THEME_MODES:
                 self.theme_mode = tm
+            ul = data.get("ui_language")
+            if ul in UI_LANGUAGES:
+                self.ui_language = ul
             # 最近打开与图库保持同一来源
             for e in reversed(self.library[-8:]):
                 self.recent.insert(0, {
@@ -354,6 +359,7 @@ class AppState:
         try:
             self.library_dir.mkdir(parents=True, exist_ok=True)
             payload = {"schema": 1, "active_id": self.active_id, "theme_mode": self.theme_mode,
+                       "ui_language": self.ui_language,
                        "saved_at": time.strftime("%Y-%m-%d %H:%M:%S"), "items": self.library}
             tmp = self.library_file.with_name(self.library_file.name + ".tmp")
             tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -369,6 +375,22 @@ class AppState:
             self.theme_mode = m
             self._save_library(force=True)
         return {"ok": True, "theme_mode": m}
+
+    def set_ui_language(self, language: str) -> dict[str, Any]:
+        raw = str(language or "").strip()
+        aliases = {
+            "zh": "zh-CN", "zh-cn": "zh-CN", "zh-hans": "zh-CN",
+            "zh-tw": "zh-TW", "zh-hant": "zh-TW", "zh-hk": "zh-TW",
+            "en-us": "en", "en-gb": "en", "ja-jp": "ja", "fr-fr": "fr",
+            "ru-ru": "ru", "es-es": "es", "ar-sa": "ar",
+        }
+        lang = raw if raw in UI_LANGUAGES else aliases.get(raw.lower())
+        if lang not in UI_LANGUAGES:
+            raise ApiError(f"不支持的界面语言：{language}", 400)
+        with self.lock:
+            self.ui_language = lang
+            self._save_library(force=True)
+        return {"ok": True, "ui_language": lang}
 
     def _thumb_from_preview(self, preview_jpeg: bytes) -> bytes:
         if not preview_jpeg:
@@ -1576,6 +1598,7 @@ class AppState:
             "library": self._library_public(),
             "active_id": self.active_id,
             "theme_mode": self.theme_mode,
+            "ui_language": self.ui_language,
             "system_dark": system_prefers_dark(),
             "library_count": len(self.library),
             "library_dir": str(self.library_dir),
@@ -1838,6 +1861,8 @@ class Handler(BaseHTTPRequestHandler):
         st = self.state
         if path == "/api/theme":
             self._json(st.set_theme_mode(str(body.get("mode", ""))))
+        elif path == "/api/language":
+            self._json(st.set_ui_language(str(body.get("language") or body.get("lang") or body.get("ui_language") or "")))
         elif path == "/api/open":
             target = body.get("path") or ""
             self._json(st.open_path(target))

@@ -1,6 +1,32 @@
 # Changelog
 
-历史条目保留当时的 `1.4.x` 内部版本号；自 `4.8.9.1.3` 起，版本号开始使用哈苏原版 FlexColor 追加一位的版本线；自本次平台同步起，Windows 沿用哈苏官方 Windows 最终版 4.8.9.1（`4.8.9.1.3`），macOS 沿用哈苏官方 macOS 最终版 4.8.13（`4.8.13.2`）。所有日期为本地日期（UTC+8）。
+历史条目保留当时的 `1.4.x` 内部版本号；自 `4.8.9.1.3` 起，版本号开始使用哈苏原版 FlexColor 追加一位的版本线；Windows 沿用哈苏官方 Windows 最终版 4.8.9.1，macOS 沿用哈苏官方 macOS 最终版 4.8.13。当前版本为 Windows **`4.8.9.1.4`** / macOS **`4.8.13.3`**（Release **`v4.8.13.3`**）。所有日期为本地日期（UTC+8）。
+
+## [macOS 4.8.13.3 / Windows 4.8.9.1.4] — 2026-12-21
+
+**八语言界面本地化版**：在保留原版 FlexColor / Windows 7 经典老电脑外观与既有操作逻辑的前提下，界面新增 **联合国六种官方语言 + 繁体中文 + 日语** 共 8 种语言切换：简体中文 `zh-CN`（默认源语言）、繁體中文 `zh-TW`、English `en`、日本語 `ja`、العربية `ar`、Français `fr`、Русский `ru`、Español `es`。Windows 版递增至 **`4.8.9.1.4`**、macOS 版递增至 **`4.8.13.3`**，GitHub Release 标签 **`v4.8.13.3`**。
+
+### 新增
+
+- **界面语言切换与持久化**：菜单栏右侧新增语言选择器（各语言原生名称）；切换立即生效、无需刷新，写入 `localStorage['fcr.lang']` 与服务端 `library.json` 的 `ui_language` 字段，重启自动恢复。
+- **服务端语言状态**：`fcr/server.py` 新增 `UI_LANGUAGES` 白名单、`StateStore.ui_language` 与 `POST /api/language`（兼容 `language` / `lang` / `ui_language` 字段与 `zh`、`zh-Hant`、`en-US` 等别名），`/api/state` 返回 `ui_language`；不支持的语言返回 HTTP 400 且不改状态。
+- **零依赖本地化引擎**：新增 `fcr/web/i18n.js` 与 `fcr/web/i18n-data.js`；覆盖 910+ 条界面文案与 13 个帮助文档整块（`data-i18n-block`），通过 `MutationObserver` 自动翻译动态 toast、状态与弹窗文案；画布提示文本接入 `FCRI18N.t()`；版本页脚「洁净室重写」拆分为独立可翻译节点，修复版本号注入后整串匹配失败残留中文的问题。
+- **阿拉伯语 RTL 与多语言布局适配**：`<html lang dir data-lang>` 随语言更新，阿拉伯语切换为 `rtl` 镜像布局（菜单、面板、表格右对齐，数字/滑块/URL/代码保持 LTR）；非简体中文下标签页自动换行、参数栏标签自适应宽度、俄语顶部按钮与 RTL 下拉箭头单独适配，简体中文原布局不变。
+- **翻译词典**：核心界面术语（菜单、主题、去色罩/密度引擎、同卷设置、显影/成片、图库计数、常用按钮）采用人工覆盖，长帮助正文由机器翻译 + 术语保护与后处理生成；构建阶段校验全部帮助块标签序列一致、无占位符残留。
+
+### 修复
+
+- **批量导出进度条竞态**：`setProgressUi()` 在导出完成后仍会收到已停止轮询返回的过期 `/api/progress` 响应并重新显示 `#batch-progress`，导致结果卡被遮住 / 自动化等待超时。现为进度轮询增加序列号，停止后丢弃过期响应，且仅在 `p.running` 时显示导出进度条；`tools/ui_smoke.py` 批量导出检查恢复通过。
+
+### 测试与验证
+
+- **单元测试**：Windows 11 本机 `pytest tests` → **105 passed, 2 skipped**；`tests/test_web.py` 新增静态资源/8 语言选择器契约测试与 `/api/language` 切换、别名归一、非法值 400、`library.json` 持久化测试。
+- **语法检查**：`node --check` 通过 `i18n.js`、`i18n-data.js`、`app.js`；`server.py` `ast.parse` 通过。
+- **无头 Edge E2E**：循环切换 8 种语言，验证 `html lang/dir`、首个菜单译文、阿拉伯语 RTL、帮助块与词典无 `[[n]]` 残留、`localStorage` 与服务端状态同步、法语刷新后保持、动态 toast 经 `MutationObserver` 翻译为法语、阿拉伯语帮助表头/toast 模板/画布文案；输出 `E2E OK`。
+- **真实浏览器 UI 冒烟**：`tools/ui_smoke.py` → **65 / 65 通过**，无未捕获 JS 异常，19 张当前 `4.8.9.1.4` 界面截图（关于框/页脚显示 `v4.8.9.1.4`，批量导出结果卡正常）。
+- **多语言界面截图**：`zh-CN / en / ru / ar / ja` 五种语言 1360×900 无头 Edge 截图与横向溢出检查 `bad: []`；英文/俄文/阿拉伯语右侧标签换行不截断，俄语顶部按钮不再截断，阿拉伯语 RTL 镜像正常，版本页脚全部译文正常、无中文残留。
+- **Windows 产物**：重新构建 `FlexColor_Reborn_Setup_v4.8.9.1.4.exe`、`FlexColor_Reborn_Portable_v4.8.9.1.4.exe`、`FlexColor_Reborn_Portable_v4.8.9.1.4.zip`；单文件便携版与静默安装后的安装版均实测 `/api/state` 版本 `4.8.9.1.4`、含 `i18n.js`/`i18n-data.js`、`POST /api/language fr` 生效并写入 `library.json`，静默卸载清理干净。
+- **版本号同步**：`fcr/__init__.py`、`tools/version_info.txt`、`tools/installer/Setup.cs`、`Uninstall.cs`、`tools/build_macos.py`、`tools/macos_smoke.py`、`tests/test_library_modern.py`、Issue 模板、README（中英）、`SECURITY.md`、`docs/ARCHITECTURE.md`、`docs/COMPATIBILITY.md` 与当前版本条目同步更新；历史 Release 条目保持原样。
 
 ## [macOS 4.8.13.2 / Windows 4.8.9.1.3] — 2026-12-21
 

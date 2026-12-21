@@ -9,6 +9,8 @@
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const IS_MAC = /Mac|iPhone|iPad|iPod/i.test((navigator.platform || '') + ' ' + (navigator.userAgent || ''));
+  window.FCR_IS_MAC = IS_MAC;
+  const i18nT = (s, ...args) => (window.FCRI18N ? window.FCRI18N.t(s, ...args) : String(s));
 
   const fmtSigned = (v) => { const n = Math.round(Number(v) || 0); return n > 0 ? `+${n}` : String(n); };
   const fmtInt = (v) => String(Math.round(Number(v) || 0));
@@ -626,7 +628,7 @@
       ctx.fillStyle = '#9a9a9a';
       ctx.font = '11px "Microsoft YaHei", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('密度引擎未启用', w / 2, h / 2 + 4);
+      ctx.fillText(i18nT('密度引擎未启用'), w / 2, h / 2 + 4);
       return;
     }
     // 参考线 95 / 470 / 685
@@ -679,7 +681,7 @@
       ctx.fillStyle = '#9a9a9a';
       ctx.font = '11px "Microsoft YaHei", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('启用后显示三通道绝对密度响应曲线', w / 2, h / 2 + 4);
+      ctx.fillText(i18nT('启用后显示三通道绝对密度响应曲线'), w / 2, h / 2 + 4);
       return;
     }
     const padL = 20, padR = 6, padT = 12, padB = 14;
@@ -1483,10 +1485,10 @@
     ctx.fillStyle = ink;
     ctx.font = '9px Tahoma, "SimSun", sans-serif';
     ctx.fillText('0', pad + 3, H - pad - 4);
-    ctx.fillText('输入', W / 2 - 9, H - pad - 4);
+    ctx.fillText(i18nT('输入'), W / 2 - 9, H - pad - 4);
     ctx.save();
     ctx.translate(pad + 2, pad + 4);
-    ctx.fillText('输出', 2, 0);
+    ctx.fillText(i18nT('输出'), 2, 0);
     ctx.restore();
   }
 
@@ -1787,7 +1789,7 @@
     }
     if (p.kind === 'export') {
       const bp = $('#batch-progress');
-      if (bp) bp.classList.remove('hidden');
+      if (bp && p.running) bp.classList.remove('hidden');
       const bt = $('#batch-progress-text'); if (bt) bt.textContent = progressText(p);
       const bf = $('#batch-progress-fill'); if (bf) bf.style.width = pct + '%';
       const bpc = $('#batch-progress-pct'); if (bpc) bpc.textContent = pct + '%';
@@ -1798,9 +1800,11 @@
 
   function startProgressPolling() {
     stopProgressPolling(false);
+    const seq = (state.progressSeq = (state.progressSeq || 0) + 1);
     const tick = async () => {
       try {
         const p = await apiGet('/api/progress');
+        if (seq !== state.progressSeq) return;  // 丢弃已停止轮询后才返回的过期响应
         if (p && p.kind) setProgressUi(p);
       } catch (e) { /* 忽略瞬时轮询失败 */ }
     };
@@ -1809,6 +1813,7 @@
   }
 
   function stopProgressPolling(hideFilmstrip = true) {
+    state.progressSeq = (state.progressSeq || 0) + 1;
     if (state.progressTimer) {
       clearInterval(state.progressTimer);
       state.progressTimer = null;
@@ -2843,6 +2848,23 @@
     $('#btn-scan')?.addEventListener('click', () => openModal('modal-scan'));
     $('#empty-scan')?.addEventListener('click', () => openModal('modal-scan'));
     $('#btn-about')?.addEventListener('click', () => openModal('modal-about'));
+
+    // 界面语言切换：保存到服务端并重绘画布上的语言相关文案
+    document.addEventListener('fcr-languagechange', (ev) => {
+      const d = ev.detail || {};
+      if (!d.silent && d.source !== 'server') {
+        apiPost('/api/language', { language: d.lang }).catch((err) => {
+          toast('界面语言未能保存到设置：' + (err.message || err), 'warn', 4200);
+        });
+      }
+      try {
+        if (state.file) { drawHistogram(); drawCurves(); }
+        drawDensityWaveform();
+        drawDensityCurves();
+        updateStageInfo();
+        updateStatusRight();
+      } catch (e) { /* 初始化前尚无画布数据 */ }
+    });
     $('#btn-save3f')?.addEventListener('click', runSave3f);
     $('#btn-save3f-panel')?.addEventListener('click', runSave3f);
     $('#btn-export')?.addEventListener('click', runExport);
@@ -3293,6 +3315,9 @@
     updateBatchFormatUi();
     try {
       const st = await apiGet('/api/state');
+      if (window.FCRI18N && st && st.ui_language) {
+        window.FCRI18N.setLanguage(st.ui_language, { source: 'server', silent: true, persist: true });
+      }
       applyServerState(st, { sync: true });
       if (st.startup_error) toast('启动时载入照片失败：' + st.startup_error, 'warn', 5200);
     } catch (err) {
