@@ -1,0 +1,163 @@
+# 兼容性矩阵与已知限制
+
+本文件明确区分三类内容：
+
+- **有依据的实现**：行为/字段/顺序有公开逆向资料（flexdrum `docs/re`）或对 4.8.9.1 安装包的只读静态分析作为依据；
+- **合理重建（近似）**：功能存在且可用，但缺少公开的逐位细节，具体曲线/参数是独立设计的近似，**不保证与原软件逐像素一致**；
+- **未实现 / 不在范围**：明确不做，或只提供了只读试探/计划生成。
+
+## 1. 3F（`.fff`）容器
+
+| 项目 | 状态 | 说明 |
+| --- | --- | --- |
+| 大端 `MM` TIFF 结构、IFD0 20 项标签 | ✅ 有依据 | 写出与读取均支持 |
+| 小端 `II`、多 strip 读取 | ✅ 有依据 | 读取端兼容 |
+| 原始像素 gamma-2.0 14-bit 存储（左移 2 位） | ✅ 有依据 | 写入时按工作域 `raw14 << 2`；读取经典 3F 时 `sample >> 2` 直接回到 gamma-2 工作域，不再二次平方解码（v1.3.0 修正） |
+| 经典 3F 多 IFD（IFD0 原片 + IFD1 校正预览 + IFD2 未校正预览 + 缩略图） | ✅ 有依据 | 读取时兼容 IFD0/1/2 齐全的原生 FlexColor X5 3F；不会把 IFD1 当作原片二次校正 |
+| Photoshop 等重存的单 IFD RGB16 `.fff` | ✅ 有依据（v1.3.0） | 接受仅含 IFD0 的 16-bit RGB 3F（`resaved=True`）；私有设置/预览缺失时按默认正片设置打开并给出中文提示；工作域像素与原扫描成比例显示 |
+| 哈苏相机 `.3fr` RAW | ❌ 按设计拒绝 | 提示这是相机 RAW 而非 Flextight/Imacon 扫描 3F（`.fff`） |
+| 大文件打开性能与内存（v1.3.0） | ✅ | 打开阶段不再载入整幅 raw：≤1200 万像素小图载入全幅后缩到 1400 长边；大图优先合理尺寸的 IFD2，否则从 IFD0 mmap 跨步抽样；全分辨率 raw 仅在导出/另存 3F 时按需懒加载并缓存；>32 MB 文件哈希采用头/中/尾抽样指纹 |
+| IFD1 8-bit 校正预览、IFD2 16-bit 未校正预览 | ✅ 有依据 | 尺寸按 `CalcPreviewResize`（`d=max(w,h)//800+1` 向上取偶） |
+| `0xC51A` 缩略图 v3（`u16 3, u16 w, u16 h, RGB8`） | ✅ 有依据 | 写出并读取；缩略图边长上限 300 |
+| `0xC519` XML 设置（预留 400000 B） | ✅ 有依据 | plist XML；写入带 4 字节大端长度 |
+| `0xB4C5` 二进制设置（预留 200000 B） | ✅ 有依据 | 列表 + `CImageSetting` v1；correction/description 版本 11，读取端按版本门控字段 |
+| `0xB4C0` 旧版设置回退 | ✅ 有依据 | XML 失败 → 二进制 → 旧版 → 默认 |
+| `0xB4C7` SourceInfo、`0x83BB`/`0x8568` IPTC、`0x8649` Photoshop IRB | ✅ 有依据 | 写出并展示 |
+| `NeutralPoint` 写入二进制 | — | **二进制设置不存 NeutralPoint**（与格式一致）；XML 保留；画面上的中性点偏移在显影时由 `NeutralPoint` 或中点 8192 计算 |
+| `DotColor` 二进制 7→3 项映射 | ✅ 有依据 | 每个色调只保留前 3 项（XML 索引 0..2 与 7..9） |
+| FlexColor 4.8.11+ 附加私有标签 | ⚠️ 仅展示 | `info` 中列出，不解释、不参与显影 |
+| 与 FlexColor 写出的 3F 逐字节相同 | ❌ | 结构、标签与编码规则对齐；但 XML 键顺序、元数据内容、预览像素、设置历史不同，字节必然不同 |
+| BigTIFF / 大于 4 GB 的 3F | ❌ 未实现 | 32-bit 偏移 |
+
+## 2. 14-bit 显影管线
+
+| 环节 | 状态 | 备注 |
+| --- | --- | --- |
+| 逐行顺序 `LUT_c(x)=A_c(HS_c(GammaNeg_c(x)))` | ✅ 有依据（v1.3.0 修正） | GammaNeg → Shadow/Highlight/DotColor 色阶 → Gamma → Grad[master] → 负片曲线 → 通道曲线叠加 → Contrast/Brightness → 中性灰点曲线；受 `ApplyHistogram` / `ApplyCurves` / `ApplySliders` 门控 |
+| Gamma（`CGammaCurve` 公式，含 `d<1` 修正） | ✅ 有依据 | Gamma=2.0 → `d=1` 恒等；由 `ApplyHistogram` 门控 |
+| 负片曲线（`CNegativeCurve`，master + RGB 控制点） | ✅ 有依据 | `NEG_MASTER=(158.7,100.6)`，`NEG_RGB` 三组控制点；两段在控制点相切、斜率 1 的抛物线 |
+| 7 通道点曲线（`CPointCurve`：<3 点或全 X==Y 分段线性，否则整条 Bernstein Bezier） | ✅ 有依据 | `t + Grad[c](t) - Grad[c+3](t)`；首尾强制 `(0,0)`/`(255,255)`；X 不单调时退化为分段线性 |
+| 负片 GammaNeg 反转（`(1-(x/D)^2)^5`，EnhancedShadow D=17700） | ✅ 有依据 | 在色阶与 Gamma 之前执行（v1.3.0 修正顺序） |
+| 斜率限制 `LUT[i] ≤ LUT[i-1]+64` | ✅ 有依据 | 逐通道 16384 项 |
+| 中性灰点曲线 `CSinglePointCurve` | ✅ 有依据（v1.3.0） | 两段相切抛物线把该通道灰点拉回 8192；`ApplyHistogram` 门控 |
+| Shadow / Highlight / Gray / DotColor 色阶 | ✅ 有依据 | 逐通道 `vi=0..3`；在 GammaNeg 之后、`A_c` 之前；`ApplyHistogram` 门控 |
+| Contrast / Brightness | ✅ 有依据（v1.3.0 修正） | 逆向原式 `c=2*Contrast/50, b=Brightness/50`；`ApplySliders` 门控 |
+| ColorMap14bit 6×6 选择性色彩 + Saturation | ✅ 有依据（v1.3.0 修正） | 六色区域权重 + 6×6 `ColorCorr` + Saturation 原式；分块控制大图内存；`ApplyCC` 门控 |
+| Lightness（仅正值） | ✅ 有依据（v1.3.0 修正） | `(0,0),(2,2+trunc(L*250/100)),(50,50),(255,255)` 点曲线；亮度权重 `Y=(333R+333G+333B)/1000`；`ApplySliders` 门控 |
+| Mirror | ✅ 有依据 | 按 `ImageDescription.Mirror` |
+| USM（Amount / Radius / DarkLimit / NoiseLimit / ColorNoiseRadius） | ✅ 有依据（v1.3.0 修正） | 核 `exp(-(x/sigma)^2)`（`sigma=radius/10`，`x=-4..4`，tap>1000，不足 3 抽头退化为 -1..1）、`CalcAmountTab` 两段二次曲线、`NoiseTab`、CCIR601 亮度；分块卷积带 halo；彩色降噪按 `ColorNoiseRadius` |
+| RGB→Gray | ✅ 有依据（v1.3.0） | `0.2125R + 0.7154G + 0.0721B` |
+| 自动色阶 | ⚠️ 近似 | 默认 0.5% / 99.5% 百分位，64 的倍数；负片/黑白负片有对称处理；原软件策略未知 |
+| 灰尘/划痕自动修复（`ApplyDust`） | ❌ 未实现 | 字段保留，不产生效果 |
+| 位深打包 8/16-bit（14-bit 左移 2 位并复制高 2 位） | ✅ 有依据 | 灰度 Mode 2/3/5 输出 2D；Mode 3 为阈值线稿 |
+| 与 FlexColor 成片逐像素一致 | ⚠️ 接近但不保证 | 真实 Flextight X5 3F 回归：同一原片经新管线显影后与文件内 IFD1 比较，`with_usm=True` 时平均差异 0.00785 灰阶、p95=0；其他 ICC / 自动色阶 / 近似项仍可能带来差异 |
+
+### 2.1 密度域去色罩与 16-bit TIFF 输入（v1.2.0）
+
+| 环节 | 状态 | 备注 |
+| --- | --- | --- |
+| \(D=-\log_{10}(T)\) 密度换算 | ✅ 有依据 | Cineon 理论；3F 14-bit `raw_max=16383`、TIFF 16-bit `raw_max=65535`；下限 \(\varepsilon\) 防溢出 |
+| Cineon 锚点 95 / 470 / 685（满码 1023） | ✅ 有依据 | 对应 0.002 D/码、约 2.048 D；本软件采用 95 为片基锚点，允许 ±32 码 Blackpoint 微调（NamiColor 3.1 `postLift` 为 93，差 2 码） |
+| 逐通道归一化 / Gain / Shift / Blackpoint | ✅ 有依据（独立实现） | 公式按公开讨论实现；不保证与 NamiColor / Resolve 逐像素一致 |
+| 片基/白场吸管（小片区域中位数） | ✅ 独立实现 | 记录 `RawBase` / `RawWhite`；成片需裁掉片基；Mirror 时坐标取反 |
+| 自动对齐（0.5%/99.5% 密度百分位） | ⚠️ 独立策略 | 自动效率工具；未取样时使用，手动取样优先；不声称等同 NamiColor 自动逻辑 |
+| `FitToCineonBase` 开/关 | ✅ 有依据 | 开：95 + v×590 + Blackpoint；关：v×1023 + Blackpoint（先对齐曲线再锚定） |
+| 输入色域矩阵（direct / AdobeRGB / ProPhoto / Rec709 / Rec2020） | ⚠️ 近似 | 按标准 3×3 矩阵经 XYZ D65 转到线性 Rec.2020；原流程具体矩阵实现未知 |
+| 输出 sRGB / Rec.709 | ✅ 独立实现 | 完整 Cineon→线性→显示 OETF；sRGB 嵌 sRGB ICC，Rec.709 不嵌 ICC 并提示 |
+| 输出 ARRI LogC3 (EI 800) / Cineon10 | ⚠️ 近似 | 按公开 LogC3 EI800 公式与 Cineon 码值/1023 实现；作为中间片不嵌 ICC，需外部还原 LUT / 转换 |
+| 个性化 Exposure / Contrast / Saturation / Temperature / Tint | ⚠️ 近似 | 独立设计的显示前调整，放在密度对齐之后；不保证等同 Resolve 节点 |
+| 16-bit 未压缩 baseline RGB/RGBA TIFF 输入 | ✅ | `tiffsource.py` + 项目 `tiffio`；拒绝 8-bit、压缩、PlanarConfig=2、非 RGB、损坏文件；BigTIFF 不支持 |
+| TIFF 另存 3F | ❌ 按设计拒绝 | API 报错、界面禁用；可导出 TIFF/JPEG/PNG |
+| 同卷设置保存 / 套用 / 删除 | ✅ 独立实现 | 用户数据目录 `out/density_rolls.json`；同名覆盖 |
+| 外部 3D LUT（`.cube` 等）自动载入 | ❌ 未实现 | 通过导出 ARRI LogC3 / Cineon10 中间片交给外部 Resolve/Premiere 套 LUT；软件内如实标注边界 |
+| 自动除尘 / 去划痕 | ❌ 未实现 | 评论中“抓帧后外部软件除尘”的步骤仍需外部工具 |
+| 与 NamiColor 3.0 / Resolve 成片逐像素一致 | ❌ 不保证 | 相同数学框架下的独立实现；输入色域、矩阵、自动策略与输出编码可能带来差异 |
+| 与笔记操作流程对齐 | ✅ 有依据 | 片基露出、95/685、先对齐后 Fit、B 层黑位、电影卷饱和度后置、sRGB 发灰问题均在界面/帮助中体现 |
+
+## 3. Flextight 848 协议、固件与片夹
+
+| 项目 | 状态 | 说明 |
+| --- | --- | --- |
+| READ(10) CDB、SET WINDOW（68 B）、STOP、REBOOT、INQUIRY | ✅ 有依据 | `protocol.py` 构造/解码；单元测试锁定字节布局 |
+| Sense 数据解析（0x72 与其他键） | ✅ 有依据 | `parse_sense` |
+| Mainboard 页（0x19 B）编解码 | ✅ 有依据 | — |
+| 848 固件四件套校验 | ✅ 有依据 | `oscode.bin` R185、`p3main.bit` v10（payload 97,652 B / 24 块）、`p3ccd.bit` v3（payload 69,900 B / 18 块）、`osloader.bin` 8192 B；Xilinx 头从 `FF FF FF FF` 同步字截取 |
+| 固件下载分块计划 | ✅ 有依据（仅计划） | 4096 B 分块，输出 target/头部/payload；**不执行下载** |
+| 片夹光学码 33 格 × 0.08 cm、15-bit | ✅ 有依据 | 格 0/32 亮、奇数格暗、偶数格 2..30 载数据（格 30=LSB，格 2=MSB）；错误码与别名表 |
+| 标准片夹 / 画幅表（20+ 项） | ✅ 有依据 | 部分小画幅尺寸为推断（`dims_inferred` 标记） |
+| 扫描流程（INQUIRY → 固件校验 → 片夹 → SET WINDOW → 白/暗校准 → 对焦 → READ(10) → 写 3F） | ⚠️ 模拟 | 步骤顺序与关键数据结构有依据；对焦/校准数值、耗时与噪声为模拟生成 |
+| 行间隙交错与 RGB 对齐（`g = 12 // take`） | ✅ 有依据 | `realign_rgb_lines` 形状与切片方向有测试 |
+| 扫描分辨率与像素上限 | ⚠️ 模拟约束 | 宽度上限 7992 像素（848 CCD）；像素数上限 12 MP，超出按比例缩小并折算 dpi |
+| 固件缺失时 | ⚠️ 降级 | 记录 warn 并继续模拟，不阻塞 |
+| 真实 SCSI 传输层（读行、校准数据、上传固件、对焦命令） | ❌ 未实现 | `win_scsi.py` 只有结构体布局、IOCTL 常量与只读探测（枚举设备 / INQUIRY） |
+| 真实 Flextight 848 实机验证 | ❌ 未验证 | `doctor` 明确输出「实机扫描验证：未验证」 |
+| 其他型号（X1/X5/949/2848/646/343/RF） | ⚠️ 仅名称表 | 3F 型号名映射；扫描器只实现 848 |
+
+## 4. 工作台、导出与运维
+
+| 项目 | 状态 | 说明 |
+| --- | --- | --- |
+| TIFF 8/16-bit 导出 | ✅ | 无压缩 RGB（灰度模式输出灰度）；16-bit 为 14-bit 左移 2 位并复制高 2 位；嵌入 sRGB ICC；DPI 取文件或 `--dpi` |
+| JPEG 导出 | ✅ | 固定 8-bit；质量 1–100，默认 **98**；按质量自动选色度采样：≥95 为 4:4:4（Pillow sampling=0）、≥90 为 4:2:2（1）、其余 4:2:0（2）；嵌入 sRGB ICC，保持原分辨率不缩图；请求 16-bit 时自动降为 8-bit 并在结果中附 `note`；结果返回 `quality`/`subsampling` |
+| PNG 导出 | ✅ | 固定 8-bit；嵌入 sRGB ICC |
+| TIFF/JPEG/PNG 的 EXIF 写入 | ❌ | 不写 EXIF；仅写分辨率与 ICC |
+| 16-bit JPEG/PNG、BigTIFF、HEIC、AVIF | ❌ | 未支持 |
+| 相机联机拍摄（H 系列等）、Photoshop 3F 插件、Shell 扩展、FCRP 服务 | ❌ | 不在范围 |
+| Web 工作台（简体中文、经典 FlexColor / Windows 7 老电脑外观、无框架） | ✅ | 1400 px 预览；全分辨率只在导出/另存时计算。沿用原版 FlexColor 4.8 布局骨架（标题栏 / 七项菜单 / 左栏 / 画布 / 右六工具窗 / 底部状态栏）与经典浅灰 Win7 控件风格；v1.4.1 仅保留使用逻辑的现代化——顶部命令栏 + 底部胶片图库：多选/文件夹/拖放导入、每张独立设置与持久化图库、←/→ 切换、全部自动校正、批量导出弹窗（JPEG Q98 默认 4:4:4）与结果卡；v1.2.0 提供直方图 / 曲线 / 色彩 / 去色罩 / 细节 / 输出六工具窗与内置《去色罩原理与依据》帮助；v1.4.2 新增浅色（经典，默认）/ 深色 / 自适应（跟随 Windows 系统主题）三种外观，经典布局与控件造型不变，「查看 → 外观主题」与菜单栏右侧按钮切换并跨会话持久化；原生导入对话框设置主窗口 `hwndOwner`、自动置前且不生成重复任务栏按钮；洁净室自绘 SVG 图标，不含原版位图/图标 |
+| 本地 HTTP 服务 | ✅ | 默认只绑定 `127.0.0.1:8765`；无登录鉴权，请勿暴露到不可信网络 |
+| 最近打开列表 | ⚠️ 内存态 | 仅保存在当前服务进程内，重启后清空（v1.4.0 起图库索引、活动照片与每张照片设置另存于 `out/library/library.json`，重启恢复） |
+| 图库与批量任务 | ✅ | 图库条目 id=`sha1(normcase resolved path)[:12]`；文件夹递归导入上限 5000；移除/清空只改索引不删源文件；批量导出重名自动加 `_2`、`_3` 不覆盖；批量任务串行执行，期间可经无锁 `/api/progress` 查询进度 |
+| 并发 | ✅ | `ThreadingHTTPServer` + `RLock`，操作串行；没有多用户/多会话隔离 |
+| 超大 3F（>1 亿像素）的内存占用 | ⚠️ | 交互打开只取轻量预览（IFD2 / IFD0 抽样），不载入整幅 raw；导出/另存 3F 时才懒加载整幅 raw 并缓存（uint16，2 字节/样本），1.2 亿像素约 0.7 GB，全分辨率显影/导出可能另占数 GB 内存 |
+| Windows / macOS / Linux | ✅ | 模拟器、3F、显影、Web 全平台；`win_scsi.py` 实机探测仅在 Windows 有意义 |
+| 在 Windows 上以中文路径工作 | ✅ | 全链路 `pathlib` + UTF-8；实测含中文与空格的本地路径 |
+
+## 5. 已实测环境与结果
+
+- **系统**：Windows 11（10.0.26300），Python 3.13.16，numpy 2.5.5，Pillow 13.0.0。
+- **单元/集成测试（v1.4.2）**：`python -m unittest discover -s tests` → **83** 项全部通过（含 `tests/test_density.py` 11 项密度/TIFF/AppState 集成测试、`tests/test_import_export.py` 4 项重存 3F/3FR/上传/导出回归、`tests/test_library_modern.py` 7 项图库/批量/JPEG 质量采样/经典主题+三态主题静态契约/主题 API 与重启持久化测试）。
+- **浏览器 UI 冒烟（v1.4.2）**：Edge headless + CDP（`tools/ui_smoke.py`）→ **63** 项全部通过（经典 FlexColor 浅灰主题 `rgb(240,240,240)`、无 `.modern-ui`、命令栏、胶片图库导入与缩略图切换、批量自动校正、批量导出弹窗默认 Q98 4:4:4/16-bit 禁选、真实导出与结果行、清空确认取消、关于 1.4.2、浅色/深色/自适应三态切换与持久化、深色计算样式与直方图/曲线画布底色、自适应解析、菜单切回浅色，以及原有六工具窗、密度、缩放、裁切、8-bit 数值框、模式切换、848 固件校验、上传、无 JS 异常），**18 张**界面截图见 `assets/screenshots/`（另 3 张 10–12 为安装/卸载向导截图）。
+- **37 张 16-bit TIFF 现代工作流真实验证（显影/批处理内核未变，v1.4.0 验证记录保留）**：文件夹导入 37/37 → 批量自动校正 37/37 → 批量导出 JPEG Q98 4:4:4 37/37，输出合计 257.5 MB、平均 **6.96 MB**（3.32–9.69 MB）、尺寸逐张一致、37/37 嵌 sRGB ICC，37/37 OK，无全黑/全白/损坏（验证记录未随仓库分发）。
+- **CLI 冒烟**：`info`、`develop`（16-bit TIFF、JPEG、PNG）、`make3f`、`scan --simulate chart`、`firmware --plan`、`doctor` 全部通过。
+- **内置示例**：`examples/demo_848.fff` 为 2244×1683 · 950 dpi · 6×4.5 · take 3 · 24.97 MB（26,183,813 B），由 `assets/demo_scene.jpg` 模拟扫描生成。
+
+## 6. 交付前修复的一个真实缺陷（记录）
+
+在单元测试对齐阶段发现并修复了 `pipeline._gradation_lut14` 的量纲错误：此前把 0..16383 的 14-bit 输入直接当作 8-bit 横坐标（0..255）去插值 256 项点曲线表，导致所有大于 255 的像素都被钳到曲线末端（画面整体发白）。修复方式是在查表前把输入换算到 8-bit 域（`x8 = x14 * 255 / 16383`），输出再放大回 14-bit，并补充了恒等曲线与提亮曲线测试。`examples/demo_848.fff` 与全部截图均在修复后重新生成。
+
+v1.2.0 密度域交付前由新增测试捕获并修复：
+- `#density-fit` 缺少 `data-density-bind="FitToCineonBase"`，界面无法切换 `FitToCineonBase`；
+- `density.sample_patch()` 未把更新后的 `DensityCorrection` 写回 `corr`，导致吸管取样不生效。
+
+两项均由 `tools/ui_smoke.py` 与 `tests/test_density.py` 回归覆盖。
+
+v1.3.0 修复记录：
+- 导入/读取：`ScanFile.open` 不再强制 FlexColor 私有标签，支持 Photoshop 重存单 IFD 3F；经典 3F `sample >> 2` 直接进入工作域，去掉二次 gamma2 平方；拒绝 `.3fr` 并说明；`open_path` 懒加载预览（1.24 GB 原生 X5 3F 打开约 0.16 s，714 MB 重存 3F 约 0.21 s，均不再载入整幅 raw）；
+- 显影管线：按逆向原式重写 tone LUT / 负片曲线 / Contrast / Brightness / ColorMap / Lightness / USM / 灰阶，修复彩色负片 3F 渲染成过曝青白片的问题；
+- 前端/运行期：`showExportResult` 的未定义变量 `bitsTxt` 导致导出成功后抛 ReferenceError；打开对话框缺少本地文件选择/浏览器上传/拖放；新增 `fcr/dialogs.py` 原生文件对话框与流式 `/api/upload`。
+
+v1.4.0 修复记录：
+- 文件夹导入：`AppState._resolve_input` 原统一拒绝目录，导致「导入文件夹」必报“不是文件”；新增 `allow_dir` 参数，`add_paths` 允许目录并递归枚举，`open_path` 仍仅接受文件；
+- 弹窗与按钮：`.btn` 的 `display:inline-flex` 覆盖 `[hidden]` 导致批量导出弹窗未导出时提前显示「打开输出文件夹」；新增 `body.modern-ui [hidden]{display:none!important}`；移除 `.modal-backdrop` 淡入动画避免打开瞬时半透明；导入弹窗主按钮改整行避免文字裁切；
+- 前端静态契约：删除 `app.js` 对不存在 DOM id `#fs-batch-auto` / `#fs-batch-auto-list` 的引用；
+- 主题与布局：曲线端点标签对比度、`#cb-file-name` 宽度 340→460 px、`<select>`/曲线/去色罩/帮助表格/浮层等深色样式补齐、直方图/曲线按主题重绘、缩略图错误占位与 `CSS.escape` 安全选择；
+- 导出体积：默认 JPEG 质量 92→98，并按质量自动选 4:4:4 / 4:2:2 / 4:2:0 色度采样，37 张 16-bit TIFF 实测平均 6.96 MB（旧版约 2.25 MB）。
+
+v1.4.1 修复记录（UI 风格纠正，功能内核不变）：
+- **视觉回退为原版老电脑风格**：按用户澄清「现代化只改功能和用法，UI 保持过去的老电脑风格 / 原版哈苏 FlexColor」移除 `body.modern-ui`、全部 `--m-*` 深色变量、暗房玻璃质感覆盖与 `app.js` 中动态深色直方图/曲线分支；`<body>` 改为 `class="no-file classic-ui"`，恢复浅灰 `#f0f0f0` 面板、白色凹陷输入框、经典凸起按钮、蓝滑块、宋体/Tahoma 12 px 与 Aero 蓝标题栏弹窗。
+- **新增组件的经典皮肤**：命令栏、胶片图库（缩略图选中框、3F/TIFF 角标、已调整标记、移除按钮、Win7 绿色进度条）、空状态、导入弹窗、批量导出弹窗、进度/结果卡与确认框全部以经典 Win7/FlexColor 控件样式重写；桌面壳（`?desktop=1`）五行模板修正为 `24px 32px minmax(0,1fr) 24px`（菜单栏/命令栏/工作区/状态栏）。
+- **空状态主按钮不可读**：`#empty-open` 继承 `.empty-frame` 的浅色文字，落在浅色经典按钮上几乎看不见；`.btn.accent` 显式设置 `color:#111` 并补充 `.empty-state .btn` 深色文字约束。
+- **`[hidden]` 全局修复**：由 `body.modern-ui [hidden]` 改为 `[hidden]{display:none!important}`，在经典主题下继续防止 `.btn { display:inline-flex }` 覆盖隐藏态。
+- **历史保留**：v1.4.0 深色主题版产物与验证记录原样保留于 `dist/` 与 `CHANGELOG.md`，不覆盖；v1.4.1 单测 82/82、UI 冒烟 57/57 与 E2E 全部重新执行。
+
+v1.4.2 修复与新增记录：
+- **原生导入对话框层级与任务栏**：`fcr/dialogs.py` 文件多选 / 文件夹对话框原 `hwndOwner=None`，在 Edge `--app` 桌面壳中会被主窗口遮挡并生成独立任务栏按钮；v1.4.2 设置可见主窗口为 owner、临时置顶并激活后恢复 `HWND_NOTOPMOST`，同时设置 `WS_EX_TOOLWINDOW`、移除 `WS_EX_APPWINDOW`。真实安装版的 Edge 应用窗口下经 E2E 验证（owner 归属、置前、无 `WS_EX_APPWINDOW`、任务栏去重）。
+- **浅色 / 深色 / 自适应主题**：默认保持浅色经典皮肤；深色仅覆盖经典皮肤配色变量与组件样式，不改变布局；自适应读取 Windows `AppsUseLightTheme` 并在切换/聚焦/可见性变化/每 20 s 重新解析；`POST /api/theme` 校验三态并随 `library.json` 持久化，非法值返回 400。
+- v1.4.2 单测 83/83、UI 冒烟 63/63（18 张界面截图）与 E2E（安装/卸载/便携版/真实窗口原生对话框/主题持久化）全部通过。
+
+## 7. 如何自行验证兼容性
+
+1. 用本软件 `python -m fcr info your.fff` 打开由 FlexColor 4.8 写出的 3F：检查尺寸、dpi、设置来源（`xml`/`binary`/`legacy`）、IFD 数量与预览尺寸。
+2. 用 `python -m fcr develop your.fff -o out\check.tif --preset none` 导出 16-bit TIFF，与原软件在同设置下的导出对比（预期：`none` 是恒等 + gamma2 解码，差异应只来自 gamma2 有损编码 ±2 LSB 与缩放取整）。
+3. 用 `python -m fcr make3f` 写出的 3F，可在原软件中尝试打开（未做原软件侧的兼容性承诺；如原软件拒绝，请保留文件与 `info` 输出以便定位）。
+4. 实机：`python -m fcr doctor` 会标明实机未验证；`win_scsi.py` 的探测是只读的，不会向扫描仪发送写命令。

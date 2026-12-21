@@ -1,0 +1,1499 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light" data-theme-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>FlexColor Reborn · 3F 显影工作台</title>
+<script>
+/* 在样式加载前恢复上次选择的外观主题，避免启动闪白 / 闪黑 */
+(function () {
+  var m = 'light';
+  try { m = localStorage.getItem('fcr.themeMode') || 'light'; } catch (e) {}
+  if (m !== 'light' && m !== 'dark' && m !== 'auto') m = 'light';
+  var dark = m === 'dark' || (m === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.setAttribute('data-theme-mode', m);
+  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+})();
+</script>
+<link rel="icon" href="/favicon.ico">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body class="no-file classic-ui">
+
+<!-- 自绘 Win32 风格小图标（全部为本项目原创 SVG，未使用任何原版位图/图标） -->
+<svg class="svg-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="i-app" viewBox="0 0 16 16">
+    <rect x="1" y="1" width="14" height="14" fill="#f4f4f4" stroke="#3a5f8a"/>
+    <rect x="3" y="3" width="4.5" height="4.5" fill="#d23b2f"/>
+    <rect x="8.5" y="3" width="4.5" height="4.5" fill="#2e9e4f"/>
+    <rect x="3" y="8.5" width="4.5" height="4.5" fill="#2f6fbe"/>
+    <rect x="8.5" y="8.5" width="4.5" height="4.5" fill="#e0b02a"/>
+    <circle cx="8" cy="8" r="1.5" fill="#ffffff" stroke="#333333" stroke-width=".7"/>
+  </symbol>
+  <symbol id="i-folder" viewBox="0 0 16 16">
+    <path d="M1.5 3.5h4.4l1.4 1.6h7.2v1.2H1.5z" fill="#d6a53a" stroke="#7a5a16" stroke-width=".7"/>
+    <path d="M1.5 5.6h13l-1.2 7.9h-12z" fill="#f2ce6b" stroke="#7a5a16" stroke-width=".7"/>
+    <path d="M2.5 6.8h11.2" stroke="#fff3c2" stroke-width=".8"/>
+  </symbol>
+  <symbol id="i-scan" viewBox="0 0 16 16">
+    <rect x="2.2" y="5.2" width="11.6" height="5.6" fill="#d4d4d4" stroke="#4a4a4a" stroke-width=".8"/>
+    <rect x="3.4" y="6.4" width="9.2" height="1.3" fill="#3fa34d"/>
+    <rect x="3.4" y="8.2" width="6" height="1.1" fill="#7f7f7f"/>
+    <path d="M3 13.6h10M4.5 11.8v1.8M11.5 11.8v1.8" stroke="#31597e" stroke-width="1"/>
+    <circle cx="12.5" cy="3" r="1.2" fill="#2d7cc4"/>
+  </symbol>
+  <symbol id="i-save" viewBox="0 0 16 16">
+    <rect x="2.2" y="2.2" width="11.6" height="11.6" fill="#3f74b4" stroke="#1c3f6b" stroke-width=".9"/>
+    <rect x="4.5" y="2.2" width="7" height="4.2" fill="#e8eef7" stroke="#1c3f6b" stroke-width=".6"/>
+    <rect x="8.4" y="3" width="2.1" height="2.6" fill="#6a85a8"/>
+    <rect x="4.2" y="8.6" width="7.6" height="4.4" fill="#f5f5f5" stroke="#1c3f6b" stroke-width=".6"/>
+  </symbol>
+  <symbol id="i-export" viewBox="0 0 16 16">
+    <rect x="2" y="2.4" width="12" height="11.2" fill="#f2f2f2" stroke="#4a4a4a" stroke-width=".8"/>
+    <path d="M4.2 8.2h5.2M7.3 5.8l2.4 2.4-2.4 2.4" fill="none" stroke="#2367ad" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M4.2 12.2h7.6" stroke="#7d7d7d" stroke-width="1"/>
+  </symbol>
+  <symbol id="i-arrow-left" viewBox="0 0 16 16">
+    <path d="M11.8 3.2 6 8l5.8 4.8V3.2z" fill="#dfeefc" stroke="#1f5f9e" stroke-width="1"/>
+    <path d="M3.2 3.2h2v9.6h-2z" fill="#2f7fc4" stroke="#174a7c" stroke-width=".8"/>
+  </symbol>
+  <symbol id="i-arrow-right" viewBox="0 0 16 16">
+    <path d="M4.2 3.2 10 8l-5.8 4.8V3.2z" fill="#dfeefc" stroke="#1f5f9e" stroke-width="1"/>
+    <path d="M10.8 3.2h2v9.6h-2z" fill="#2f7fc4" stroke="#174a7c" stroke-width=".8"/>
+  </symbol>
+  <symbol id="i-grid" viewBox="0 0 16 16">
+    <rect x="2" y="2" width="12" height="12" fill="#f4f4f4" stroke="#4a4a4a" stroke-width=".8"/>
+    <path d="M6 2v12M10 2v12M2 6h12M2 10h12" stroke="#7a7a7a" stroke-width=".9"/>
+    <rect x="2.6" y="2.6" width="2.8" height="2.8" fill="#5a9e58"/>
+    <rect x="6.6" y="6.6" width="2.8" height="2.8" fill="#cf5a45"/>
+    <rect x="10.6" y="10.6" width="2.8" height="2.8" fill="#3f7fc0"/>
+  </symbol>
+  <symbol id="i-hist" viewBox="0 0 16 16">
+    <rect x="1.6" y="1.8" width="12.8" height="12.4" fill="#ffffff" stroke="#3b3b3b" stroke-width=".8"/>
+    <path d="M3 12.8V9.2l1.7 1.8 1.6-3.6 1.9 4.4 2-6.2 1.6 3 1.7-1.6v5.8z" fill="#4f4f4f"/>
+    <path d="M11.6 12.8V6.2l1.6 1.7v4.9z" fill="#3b76b8"/>
+  </symbol>
+  <symbol id="i-density" viewBox="0 0 16 16">
+    <rect x="1.8" y="1.8" width="12.4" height="12.4" fill="#ffffff" stroke="#3b3b3b" stroke-width=".8"/>
+    <path d="M3 12.2h10" stroke="#8a8a8a" stroke-width=".7"/>
+    <path d="M3.2 10.4c1.6-1.2 2.4-5.6 4.8-5.6 2.3 0 2.7 4.4 5 5.4" fill="none" stroke="#d23b2f" stroke-width="1.05"/>
+    <path d="M3.2 11.4c1.7-.8 2.8-3.7 5-3.7 2.2 0 3 2.9 4.8 3.6" fill="none" stroke="#2e9e4f" stroke-width="1.05"/>
+    <path d="M3.2 8.9c1.6-.3 2.8 1.4 4.8 1.4 2 0 3.1-1.8 4.8-2.1" fill="none" stroke="#2f6fbe" stroke-width="1.05"/>
+    <path d="M3.2 7.1h9.6M3.2 3.9h9.6" stroke="#b08a2e" stroke-width=".55" stroke-dasharray="1.2 1.2"/>
+  </symbol>
+  <symbol id="i-curve" viewBox="0 0 16 16">
+    <rect x="1.8" y="1.8" width="12.4" height="12.4" fill="#ffffff" stroke="#3b3b3b" stroke-width=".8"/>
+    <path d="M3.2 12.4 12.6 3.4" stroke="#b0b0b0" stroke-width=".8" stroke-dasharray="1.5 1.5"/>
+    <path d="M3.2 11.8C5.4 11.8 5.4 5.2 8.3 5.2s3.2 2.8 4.5 2.8" fill="none" stroke="#1c1c1c" stroke-width="1.4"/>
+    <rect x="6.5" y="3.4" width="2.4" height="2.4" fill="#ffffff" stroke="#1c1c1c" stroke-width="1"/>
+  </symbol>
+  <symbol id="i-color" viewBox="0 0 16 16">
+    <rect x="1.8" y="1.8" width="12.4" height="12.4" fill="#ffffff" stroke="#3b3b3b" stroke-width=".8"/>
+    <circle cx="6" cy="6" r="3" fill="#d23b2f" fill-opacity=".82"/>
+    <circle cx="10" cy="6" r="3" fill="#2e9e4f" fill-opacity=".82"/>
+    <circle cx="8" cy="9.8" r="3" fill="#2f6fbe" fill-opacity=".82"/>
+  </symbol>
+  <symbol id="i-detail" viewBox="0 0 16 16">
+    <rect x="1.8" y="1.8" width="12.4" height="12.4" fill="#ffffff" stroke="#3b3b3b" stroke-width=".8"/>
+    <path d="M8 3.2 9.3 6.4l3.2.3-2.5 2 .8 3.2L8 10.2 5.2 11.9l.8-3.2-2.5-2 3.2-.3z" fill="#d8a52c" stroke="#6f520e" stroke-width=".6"/>
+  </symbol>
+  <symbol id="i-output" viewBox="0 0 16 16">
+    <path d="M2.6 8.6h10.8v5.2H2.6z" fill="#e9e9e9" stroke="#4a4a4a" stroke-width=".8"/>
+    <path d="M8 2.2v7.2M5.2 6.8 8 9.6l2.8-2.8" fill="none" stroke="#2367ad" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="i-fit" viewBox="0 0 16 16">
+    <rect x="2.4" y="3" width="11.2" height="10" fill="#ffffff" stroke="#3b3b3b" stroke-width=".8"/>
+    <path d="M4.4 5.6V4.6h2M11.6 5.6V4.6h-2M4.4 10.4v1h2M11.6 10.4v1h-2" fill="none" stroke="#2367ad" stroke-width="1.2"/>
+  </symbol>
+  <symbol id="i-actual" viewBox="0 0 16 16">
+    <rect x="2.2" y="2.4" width="11.6" height="11.2" fill="#ffffff" stroke="#3b3b3b" stroke-width=".8"/>
+    <path d="M5 10.8V6.2l-1.4.9M8.2 7.5h2.4M12 10.8V6.2l-1.4.9" fill="none" stroke="#1c1c1c" stroke-width="1.2" stroke-linecap="round"/>
+    <circle cx="9.4" cy="9.8" r=".8" fill="#1c1c1c"/>
+  </symbol>
+  <symbol id="i-zoom-in" viewBox="0 0 16 16">
+    <circle cx="6.7" cy="6.7" r="4" fill="#eaf4ff" stroke="#2a5f95" stroke-width="1"/>
+    <path d="M9.8 9.8 13.6 13.6" stroke="#2a5f95" stroke-width="1.6" stroke-linecap="round"/>
+    <path d="M4.6 6.7h4.2M6.7 4.6v4.2" stroke="#1c1c1c" stroke-width="1.2"/>
+  </symbol>
+  <symbol id="i-zoom-out" viewBox="0 0 16 16">
+    <circle cx="6.7" cy="6.7" r="4" fill="#eaf4ff" stroke="#2a5f95" stroke-width="1"/>
+    <path d="M9.8 9.8 13.6 13.6" stroke="#2a5f95" stroke-width="1.6" stroke-linecap="round"/>
+    <path d="M4.6 6.7h4.2" stroke="#1c1c1c" stroke-width="1.2"/>
+  </symbol>
+  <symbol id="i-split" viewBox="0 0 16 16">
+    <rect x="2" y="3" width="12" height="10" fill="#ffffff" stroke="#3b3b3b" stroke-width=".8"/>
+    <rect x="2.7" y="3.7" width="5" height="8.6" fill="#8f8f8f"/>
+    <rect x="8.3" y="3.7" width="5" height="8.6" fill="#d9c39d"/>
+    <path d="M8 2v12" stroke="#111111" stroke-width="1"/>
+  </symbol>
+  <symbol id="i-auto" viewBox="0 0 16 16">
+    <rect x="1.8" y="1.8" width="12.4" height="12.4" fill="#ffffff" stroke="#7a7a7a" stroke-width=".8"/>
+    <path d="M4.3 12.2 7.7 3.8h.9l3.4 8.4h-1.7l-.7-1.9H6.4l-.7 1.9zm3-3.3h2.1l-1-2.8z" fill="#c62828"/>
+    <path d="M11.7 2.4l.5 1.3 1.3.5-1.3.5-.5 1.3-.5-1.3-1.3-.5 1.3-.5z" fill="#d8a52c"/>
+  </symbol>
+  <symbol id="i-reset" viewBox="0 0 16 16">
+    <rect x="1.8" y="1.8" width="12.4" height="12.4" fill="#ffffff" stroke="#7a7a7a" stroke-width=".8"/>
+    <path d="M11.8 6.2A4.4 4.4 0 1 0 12 10" fill="none" stroke="#2367ad" stroke-width="1.5" stroke-linecap="round"/>
+    <path d="M9.2 4.2h3.2v3.2" fill="none" stroke="#2367ad" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="i-help" viewBox="0 0 16 16">
+    <circle cx="8" cy="8" r="6.2" fill="#3d7fc2" stroke="#174a7c" stroke-width="1"/>
+    <path d="M5.8 6.2c0-1.3 1-2.1 2.3-2.1 1.3 0 2.2.8 2.2 2 0 1.5-1.8 1.8-1.8 3.1" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round"/>
+    <circle cx="8.4" cy="11.5" r="1" fill="#ffffff"/>
+  </symbol>
+  <symbol id="i-check" viewBox="0 0 16 16">
+    <path d="M3 8.4 6.4 11.8 13 4.2" fill="none" stroke="#2e8b3d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="i-pipette" viewBox="0 0 16 16">
+    <path d="M10.4 2.6 13.4 5.6 11.8 7.2 8.8 4.2zM9.3 5.4 4 10.7l-1.2 2.9 2.9-1.2 5.3-5.3" fill="#e9f4ff" stroke="#244f7a" stroke-width="1"/>
+  </symbol>
+  <!-- 现代化界面图标（单色 currentColor，自动适配深色主题） -->
+  <symbol id="i-plus-image" viewBox="0 0 24 24">
+    <rect x="3" y="5" width="18" height="15" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/>
+    <circle cx="8.4" cy="10" r="1.6" fill="currentColor"/>
+    <path d="M4.5 17.2 9.4 12.6l3.2 2.8 2.6-2.2 4.3 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M19.5 2.6v4.6M17.2 4.9h4.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="i-import" viewBox="0 0 24 24">
+    <path d="M12 3.5v11M7.6 10.2 12 14.6l4.4-4.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M4 15.5v2.8A2.7 2.7 0 0 0 6.7 21h10.6a2.7 2.7 0 0 0 2.7-2.7v-2.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="i-folder-open" viewBox="0 0 24 24">
+    <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h4l2 2.4h7A2.5 2.5 0 0 1 21 9.9v.6H3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="M3.6 10.5h17.2l-1.7 7.6a2.4 2.4 0 0 1-2.3 1.9H6.2a2.4 2.4 0 0 1-2.3-1.9z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="i-sparkles" viewBox="0 0 24 24">
+    <path d="M10 3.5 11.7 8 16 9.7l-4.3 1.8L10 16l-1.7-4.5L4 9.7 8.3 8z" fill="currentColor"/>
+    <path d="M18 13.5l.9 2.4 2.1.9-2.1.9-.9 2.3-.9-2.3-2.1-.9 2.1-.9z" fill="currentColor" opacity=".82"/>
+    <path d="M17.5 3.2l.6 1.7 1.6.6-1.6.6-.6 1.7-.6-1.7-1.6-.6 1.6-.6z" fill="currentColor" opacity=".7"/>
+  </symbol>
+  <symbol id="i-export-modern" viewBox="0 0 24 24">
+    <path d="M12 14.5v-11M7.6 7.8 12 3.4l4.4 4.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M4 14v4.3A2.7 2.7 0 0 0 6.7 21h10.6a2.7 2.7 0 0 0 2.7-2.7V14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="i-x" viewBox="0 0 24 24">
+    <path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="i-chevron-left" viewBox="0 0 24 24">
+    <path d="M14.5 5.5 8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24">
+    <path d="M9.5 5.5 16 12l-6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="i-image" viewBox="0 0 24 24">
+    <rect x="3" y="4.5" width="18" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/>
+    <circle cx="8.2" cy="9.4" r="1.6" fill="currentColor"/>
+    <path d="M4.5 17.4 9.3 12.8l3.2 2.8 2.6-2.2 4.4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="i-folder-plus" viewBox="0 0 24 24">
+    <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h4l2 2.4h7A2.5 2.5 0 0 1 21 9.9v8.6a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 18.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="M12 11.2v6M9 14.2h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24">
+    <path d="M4.5 7h15M9.5 7V4.8h5V7M6.5 7l.9 12.2A2 2 0 0 0 9.4 21h5.2a2 2 0 0 0 2-1.8L17.5 7M10 10.8v6M14 10.8v6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="i-theme" viewBox="0 0 16 16">
+    <circle cx="8" cy="8" r="5.1" fill="none" stroke="currentColor" stroke-width="1.3"/>
+    <path d="M8 2.9a5.1 5.1 0 0 0 0 10.2z" fill="currentColor"/>
+  </symbol>
+</svg>
+
+<div id="app" class="app-window">
+  <!-- ============ 窗口标题栏（模拟 Windows 7 经典应用外观） ============ -->
+  <div class="titlebar">
+    <div class="tb-left">
+      <svg class="ico tb-app-icon" width="16" height="16"><use href="#i-app"/></svg>
+      <span class="tb-app">FlexColor Reborn</span>
+    </div>
+    <div class="tb-title"><span id="stage-file-name">未打开文件</span> — FlexColor Reborn</div>
+    <div class="tb-controls" aria-hidden="true">
+      <span class="win-btn"><i class="wb-min"></i></span>
+      <span class="win-btn"><i class="wb-max"></i></span>
+      <span class="win-btn win-close"><i class="wb-close"></i></span>
+    </div>
+  </div>
+
+  <!-- ============ 菜单栏 ============ -->
+  <div class="menubar" id="menubar">
+    <div class="mb-brand" title="FlexColor Reborn · 洁净室重写版">
+      <svg class="ico" width="16" height="16"><use href="#i-app"/></svg>
+      <span>FlexColor <b>Reborn</b></span>
+    </div>
+    <div class="menu-root">
+      <button type="button" class="menu-btn" data-menu="file">文件</button>
+      <div class="menu-drop hidden" data-menu-panel="file">
+        <button type="button" class="menu-item" data-cmd="open"><span>导入照片…</span><span class="mi-key">Ctrl+O</span></button>
+        <button type="button" class="menu-item" data-cmd="import-folder"><span>导入文件夹…</span></button>
+        <div class="menu-sep"></div>
+        <button type="button" class="menu-item" data-cmd="save3f" data-need-file><span>另存为 3F…</span><span class="mi-key">Ctrl+S</span></button>
+        <button type="button" class="menu-item" data-cmd="export" data-need-file><span>导出当前照片…</span><span class="mi-key">Ctrl+E</span></button>
+        <button type="button" class="menu-item" data-cmd="batch-export" data-need-file><span>批量导出图库…</span></button>
+        <div class="menu-sep"></div>
+        <button type="button" class="menu-item" data-cmd="tab-output"><span>输出与文件信息…</span></button>
+      </div>
+    </div>
+    <div class="menu-root">
+      <button type="button" class="menu-btn" data-menu="edit">编辑</button>
+      <div class="menu-drop hidden" data-menu-panel="edit">
+        <button type="button" class="menu-item" data-cmd="reset" data-need-file><span>重置为原设置</span></button>
+        <button type="button" class="menu-item" data-cmd="autolevels" data-need-file><span>自动色阶 / 自动去色罩（当前照片）</span></button>
+        <button type="button" class="menu-item" data-cmd="batch-auto" data-need-file><span>批量自动校正（整个图库）</span></button>
+        <div class="menu-sep"></div>
+        <button type="button" class="menu-item" data-cmd="neutral-reset" data-need-file><span>重置白平衡</span></button>
+      </div>
+    </div>
+    <div class="menu-root">
+      <button type="button" class="menu-btn" data-menu="image">图像</button>
+      <div class="menu-drop hidden" data-menu-panel="image">
+        <button type="button" class="menu-item" data-cmd="film-positive" data-need-file><span>胶片类型：正片</span></button>
+        <button type="button" class="menu-item" data-cmd="film-color_negative" data-need-file><span>胶片类型：彩色负片</span></button>
+        <button type="button" class="menu-item" data-cmd="film-density_negative" data-need-file><span>胶片类型：Cineon 密度域去色罩</span></button>
+        <button type="button" class="menu-item" data-cmd="film-bw_negative" data-need-file><span>胶片类型：黑白负片</span></button>
+        <div class="menu-sep"></div>
+        <button type="button" class="menu-item" data-cmd="mode-0" data-need-file><span>模式：红绿蓝</span></button>
+        <button type="button" class="menu-item" data-cmd="mode-2" data-need-file><span>模式：灰度</span></button>
+        <button type="button" class="menu-item" data-cmd="mode-3" data-need-file><span>模式：线稿黑白</span></button>
+        <div class="menu-sep"></div>
+        <button type="button" class="menu-item" data-cmd="split" data-need-file><span>分屏对比（原片 / 成片）</span></button>
+      </div>
+    </div>
+    <div class="menu-root">
+      <button type="button" class="menu-btn" data-menu="view">查看</button>
+      <div class="menu-drop hidden" data-menu-panel="view">
+        <button type="button" class="menu-item" data-cmd="zoom-fit" data-need-file><span>适应窗口</span></button>
+        <button type="button" class="menu-item" data-cmd="zoom-actual" data-need-file><span>实际像素 100%</span></button>
+        <button type="button" class="menu-item" data-cmd="zoom-in" data-need-file><span>放大</span></button>
+        <button type="button" class="menu-item" data-cmd="zoom-out" data-need-file><span>缩小</span></button>
+        <div class="menu-sep"></div>
+        <button type="button" class="menu-item" data-cmd="grid-toggle" data-need-file><span>显示 / 隐藏裁切虚线</span></button>
+        <div class="menu-sep"></div>
+        <button type="button" class="menu-item" data-cmd="tab-tone"><span>直方图工具窗</span></button>
+        <button type="button" class="menu-item" data-cmd="tab-curves"><span>渐变曲线工具窗</span></button>
+        <button type="button" class="menu-item" data-cmd="tab-color"><span>色彩校正工具窗</span></button>
+        <button type="button" class="menu-item" data-cmd="tab-density"><span>去色罩 / Cineon 工具窗</span></button>
+        <button type="button" class="menu-item" data-cmd="tab-detail"><span>细节 / 纹理工具窗</span></button>
+        <div class="menu-sep"></div>
+        <button type="button" class="menu-item theme-item" data-cmd="theme-light" data-theme-cmd="light"><span><span class="mi-check">✓</span>外观主题：浅色（经典）</span></button>
+        <button type="button" class="menu-item theme-item" data-cmd="theme-dark" data-theme-cmd="dark"><span><span class="mi-check">✓</span>外观主题：深色</span></button>
+        <button type="button" class="menu-item theme-item" data-cmd="theme-auto" data-theme-cmd="auto"><span><span class="mi-check">✓</span>外观主题：自适应（跟随系统）</span></button>
+      </div>
+    </div>
+    <div class="menu-root">
+      <button type="button" class="menu-btn" data-menu="maint">维护保养</button>
+      <div class="menu-drop hidden" data-menu-panel="maint">
+        <button type="button" class="menu-item" data-cmd="scan"><span>模拟 Flextight 848 扫描...</span></button>
+        <div class="menu-sep"></div>
+        <button type="button" class="menu-item" data-cmd="fw-scan"><span>校验 848 固件目录</span></button>
+        <button type="button" class="menu-item" data-cmd="hw-probe"><span>探测扫描仪硬件</span></button>
+      </div>
+    </div>
+    <div class="menu-root">
+      <button type="button" class="menu-btn" data-menu="window">窗口</button>
+      <div class="menu-drop hidden" data-menu-panel="window">
+        <button type="button" class="menu-item" data-cmd="tab-tone"><span>直方图</span></button>
+        <button type="button" class="menu-item" data-cmd="tab-curves"><span>渐变曲线（Gradations）</span></button>
+        <button type="button" class="menu-item" data-cmd="tab-color"><span>色彩校正</span></button>
+        <button type="button" class="menu-item" data-cmd="tab-density"><span>去色罩 / Cineon 密度域</span></button>
+        <button type="button" class="menu-item" data-cmd="tab-detail"><span>细节 / 纹理</span></button>
+        <button type="button" class="menu-item" data-cmd="tab-output"><span>输出与文件信息</span></button>
+        <div class="menu-sep"></div>
+        <button type="button" class="menu-item" data-cmd="about"><span>关于 FlexColor Reborn...</span></button>
+      </div>
+    </div>
+    <div class="menu-root">
+      <button type="button" class="menu-btn" data-menu="help">帮助</button>
+      <div class="menu-drop hidden" data-menu-panel="help">
+        <button type="button" class="menu-item" data-cmd="density-help"><span>去色罩原理与依据（完整说明）...</span></button>
+        <div class="menu-sep"></div>
+        <button type="button" class="menu-item" data-cmd="about"><span>关于 FlexColor Reborn...</span></button>
+        <button type="button" class="menu-item" data-cmd="about"><span>洁净室与兼容性声明...</span></button>
+      </div>
+    </div>
+    <div class="menubar-spacer"></div>
+    <button type="button" class="menubar-help theme-cycle" id="btn-theme-cycle" title="外观主题：点击切换（浅色 → 深色 → 自适应）">
+      <svg class="ico" width="15" height="15"><use href="#i-theme"/></svg>
+      <span id="btn-theme-label">浅色</span>
+    </button>
+    <button type="button" class="menubar-help" id="btn-about" title="关于 FlexColor Reborn / 洁净室声明">
+      <svg class="ico" width="16" height="16"><use href="#i-help"/></svg>
+      <span>关于</span>
+    </button>
+  </div>
+
+  <!-- ============ 命令栏（现代化主操作入口） ============ -->
+  <div class="commandbar" id="commandbar">
+    <div class="cb-left">
+      <button type="button" class="btn accent cb-import" id="btn-import" title="导入一张或多张 3F / 16-bit TIFF（Ctrl+O）">
+        <svg class="ico" width="17" height="17"><use href="#i-plus-image"/></svg><span>导入照片</span>
+      </button>
+      <button type="button" class="btn ghost cb-folder" id="btn-import-folder" title="选择整个文件夹，直接加入图库（不复制源文件）">
+        <svg class="ico" width="16" height="16"><use href="#i-folder-open"/></svg><span>导入文件夹</span>
+      </button>
+      <button type="button" class="btn ghost icon-only" id="btn-import-more" title="更多导入方式：上传到工作区 / 按路径 / 内置示例" aria-label="更多导入方式">
+        <span class="dots">···</span>
+      </button>
+    </div>
+    <div class="cb-center">
+      <button type="button" class="cb-nav" id="btn-prev-photo" title="上一张照片（←）" disabled>
+        <svg class="ico" width="17" height="17"><use href="#i-chevron-left"/></svg>
+      </button>
+      <div class="cb-title">
+        <span class="cb-file" id="cb-file-name">未选择照片</span>
+        <span class="cb-meta" id="cb-file-meta">导入 3F 或 16-bit TIFF 开始显影</span>
+      </div>
+      <button type="button" class="cb-nav" id="btn-next-photo" title="下一张照片（→）" disabled>
+        <svg class="ico" width="17" height="17"><use href="#i-chevron-right"/></svg>
+      </button>
+    </div>
+    <div class="cb-right">
+      <button type="button" class="btn ghost" id="btn-batch-auto" title="对图库中所有照片执行自动色阶 / 去色罩自动对齐" disabled>
+        <svg class="ico" width="16" height="16"><use href="#i-sparkles"/></svg><span>全部自动校正</span>
+      </button>
+      <button type="button" class="btn ghost" id="btn-batch-export" title="按各自设置批量导出图库中的所有照片" disabled>
+        <svg class="ico" width="16" height="16"><use href="#i-export-modern"/></svg><span>批量导出</span>
+      </button>
+      <span class="cb-sep"></span>
+      <button type="button" class="btn accent requires-file" id="btn-export-top" title="导出当前照片（Ctrl+E）">
+        <svg class="ico" width="16" height="16"><use href="#i-export-modern"/></svg><span>导出</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- ============ 主工作区 ============ -->
+  <main class="workspace">
+    <!-- 左侧参数栏（对应原版 FlexColor 主窗口左栏） -->
+    <aside class="left-panel">
+      <div class="left-scroll">
+        <div class="top-actions">
+          <button type="button" class="btn big" id="btn-scan" title="模拟 Flextight 848 扫描">
+            <svg class="ico" width="15" height="15"><use href="#i-scan"/></svg><span>扫描...</span>
+          </button>
+          <button type="button" class="btn big requires-file" id="btn-save3f" title="把当前设置写入新的 3F">
+            <span>保存...</span>
+          </button>
+          <button type="button" class="btn square requires-file" id="btn-export" title="导出成片">
+            <svg class="ico" width="16" height="16"><use href="#i-export"/></svg>
+          </button>
+        </div>
+
+        <div class="mini-toolbar">
+          <button type="button" class="tool-btn" id="btn-open" title="打开 3F 文件（Ctrl+O）">
+            <svg class="ico" width="16" height="16"><use href="#i-folder"/></svg>
+          </button>
+          <button type="button" class="tool-btn" id="btn-prev" title="最近文件：上一个">
+            <svg class="ico" width="16" height="16"><use href="#i-arrow-left"/></svg>
+          </button>
+          <button type="button" class="tool-btn" id="btn-next" title="最近文件：下一个">
+            <svg class="ico" width="16" height="16"><use href="#i-arrow-right"/></svg>
+          </button>
+          <button type="button" class="tool-btn active" id="btn-grid" title="显示 / 隐藏裁切虚线">
+            <svg class="ico" width="16" height="16"><use href="#i-grid"/></svg>
+          </button>
+        </div>
+
+        <div class="form-row">
+          <label for="preset-select">设置</label>
+          <select id="preset-select" class="select requires-file" title="选择内置胶片设置（Setup）"></select>
+        </div>
+        <div class="preset-state-line"><span class="dim">当前设置：</span><span id="preset-state">—</span></div>
+
+        <div class="form-row">
+          <label for="frame-select">片夹</label>
+          <select id="frame-select" class="select" disabled title="当前 3F 的片夹 / 画幅（只读）">
+            <option>—</option>
+          </select>
+        </div>
+
+        <div class="form-row">
+          <label for="mode-select">模式</label>
+          <select id="mode-select" class="select requires-file" title="输出模式（ImageCorrection.Mode）">
+            <option value="0">红绿蓝</option>
+            <option value="2">灰度</option>
+            <option value="3">线稿黑白</option>
+          </select>
+        </div>
+
+        <div class="section-label">校正</div>
+        <div class="corr-row">
+          <button type="button" class="tool-btn corr-btn active" data-goto-tab="tone" title="直方图与阶调">
+            <svg class="ico" width="16" height="16"><use href="#i-hist"/></svg>
+          </button>
+          <button type="button" class="tool-btn corr-btn" data-goto-tab="curves" title="渐变曲线（Gradations）">
+            <svg class="ico" width="16" height="16"><use href="#i-curve"/></svg>
+          </button>
+          <button type="button" class="tool-btn corr-btn" data-goto-tab="color" title="色彩校正">
+            <svg class="ico" width="16" height="16"><use href="#i-color"/></svg>
+          </button>
+          <button type="button" class="tool-btn corr-btn" data-goto-tab="density" title="去色罩 / Cineon 密度域">
+            <svg class="ico" width="16" height="16"><use href="#i-density"/></svg>
+          </button>
+          <button type="button" class="tool-btn corr-btn" data-goto-tab="detail" title="细节 / 纹理">
+            <svg class="ico" width="16" height="16"><use href="#i-detail"/></svg>
+          </button>
+          <span class="corr-sep"></span>
+          <button type="button" class="tool-btn" id="corr-auto" title="自动色阶">
+            <svg class="ico" width="16" height="16"><use href="#i-auto"/></svg>
+          </button>
+          <button type="button" class="tool-btn" id="corr-reset" title="重置为原设置">
+            <svg class="ico" width="16" height="16"><use href="#i-reset"/></svg>
+          </button>
+        </div>
+
+        <div class="section-label">尺寸</div>
+        <div class="size-grid">
+          <label>宽度</label>
+          <div class="sunken-val"><span id="size-width">—</span><span class="unit">cm</span></div>
+          <label>高度</label>
+          <div class="sunken-val"><span id="size-height">—</span><span class="unit">cm</span></div>
+          <label>缩放</label>
+          <div class="sunken-val"><span id="size-zoom">100</span><span class="unit">%</span></div>
+          <label>尺寸</label>
+          <div class="sunken-val"><span id="size-mb">—</span><span class="unit">MB</span></div>
+          <label>PPI</label>
+          <div class="sunken-val"><span id="size-ppi">—</span></div>
+        </div>
+
+        <div class="section-label">查看</div>
+        <div class="view-box">
+          <div class="seg tiny" id="zoom-seg" title="预览缩放">
+            <button type="button" data-zoom="fit" class="active"><svg class="ico" width="13" height="13"><use href="#i-fit"/></svg>适应</button>
+            <button type="button" data-zoom="actual"><svg class="ico" width="13" height="13"><use href="#i-actual"/></svg>100%</button>
+          </div>
+          <div class="zoom-row">
+            <button type="button" class="tool-btn" id="btn-zoom-out" title="缩小">
+              <svg class="ico" width="16" height="16"><use href="#i-zoom-out"/></svg>
+            </button>
+            <div class="sunken-val zoom-val"><span id="zoom-value">—</span></div>
+            <button type="button" class="tool-btn" id="btn-zoom-in" title="放大">
+              <svg class="ico" width="16" height="16"><use href="#i-zoom-in"/></svg>
+            </button>
+          </div>
+          <button type="button" class="btn wide requires-file active" id="btn-split" title="分屏对比：左侧原片 / 右侧成片">
+            <svg class="ico" width="15" height="15"><use href="#i-split"/></svg><span>分屏对比</span>
+          </button>
+        </div>
+      </div>
+      <div class="left-foot">
+        <svg class="ico" width="12" height="12"><use href="#i-check"/></svg>
+        <span>FlexColor Reborn 1.4.2 · 洁净室重写</span>
+      </div>
+    </aside>
+
+    <!-- 中央预览画布 + 底部图库胶片条 -->
+    <div class="center-col">
+    <section class="stage">
+      <div class="viewport" id="viewport">
+        <div class="viewport-scroll" id="viewport-scroll">
+          <div class="canvas-pad">
+            <div class="canvas-wrap no-split" id="canvas-wrap">
+              <img id="img-developed" class="layer developed-layer" alt="显影成片" draggable="false">
+              <img id="img-original" class="layer original-layer" alt="未校正原片" draggable="false">
+              <span class="img-tag raw-tag">原片（未校正）</span>
+              <span class="img-tag dev-tag">成片（当前设置）</span>
+              <div class="split-handle" id="split-handle" role="slider" aria-label="分屏对比位置" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" tabindex="0">
+                <div class="split-knob">
+                  <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4 2.6 8 6 12M10 4l3.4 4-3.4 4"/></svg>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="empty-state" id="empty-state">
+          <div class="empty-frame">
+            <div class="empty-icon">
+              <svg viewBox="0 0 24 24" width="40" height="40" aria-hidden="true"><use href="#i-plus-image"/></svg>
+            </div>
+            <div class="empty-title">导入照片，开始显影</div>
+            <div class="empty-sub">支持 FlexColor 3F（.fff / .3f）与未压缩 16-bit 线性 TIFF（.tif / .tiff）<br>可一次选择多张，也可以直接拖入文件或整个文件夹</div>
+            <div class="empty-actions">
+              <button type="button" class="btn accent big" id="empty-open">
+                <svg class="ico" width="17" height="17"><use href="#i-plus-image"/></svg><span>导入照片…</span>
+              </button>
+              <button type="button" class="btn ghost big" id="empty-scan">
+                <svg class="ico" width="16" height="16"><use href="#i-scan"/></svg><span>模拟 848 扫描…</span>
+              </button>
+            </div>
+            <div class="empty-tip">导入的照片会进入下方图库并各自保存调整 · 支持批量自动校正与批量导出</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 底部图库胶片条 ============ -->
+    <section class="filmstrip" id="filmstrip" aria-label="照片图库">
+      <div class="fs-head">
+        <div class="fs-title">
+          <svg class="ico" width="15" height="15"><use href="#i-image"/></svg>
+          <span>图库</span>
+          <span class="fs-count" id="fs-count">0 张</span>
+        </div>
+        <div class="fs-progress hidden" id="fs-progress" role="status" aria-live="polite">
+          <span class="fs-spinner" aria-hidden="true"></span>
+          <span class="fs-progress-text" id="fs-progress-text">处理中…</span>
+          <div class="fs-progress-track"><div class="fs-progress-fill" id="fs-progress-fill"></div></div>
+          <span class="fs-progress-pct" id="fs-progress-pct">0%</span>
+        </div>
+        <div class="fs-tools">
+          <button type="button" class="fs-tool" id="fs-import-more" title="继续导入照片（Ctrl+O）">
+            <svg class="ico" width="14" height="14"><use href="#i-plus-image"/></svg><span>添加照片</span>
+          </button>
+          <button type="button" class="fs-tool" id="fs-batch-export" title="按各自设置批量导出图库中的所有照片" disabled>
+            <svg class="ico" width="14" height="14"><use href="#i-export-modern"/></svg><span>批量导出</span>
+          </button>
+          <button type="button" class="fs-tool danger" id="fs-clear" title="从图库清空全部照片（不会删除磁盘上的源文件）" disabled>
+            <svg class="ico" width="14" height="14"><use href="#i-trash"/></svg><span>清空</span>
+          </button>
+        </div>
+      </div>
+      <div class="fs-track" id="filmstrip-track" role="list"></div>
+      <div class="fs-empty" id="filmstrip-empty">
+        <svg class="ico" width="17" height="17"><use href="#i-image"/></svg>
+        <span>图库还是空的 · 点击“导入照片”，或把多张照片 / 整个文件夹直接拖进窗口</span>
+      </div>
+    </section>
+    </div>
+
+    <!-- 右侧工具窗（对应原版直方图 / Gradations / Color Correction 等工具窗口） -->
+    <aside class="right-panel" id="right-panel">
+      <div class="tool-tabs-wrap">
+        <nav class="tabs" role="tablist" aria-label="校正工具窗">
+          <button type="button" class="tab active" data-tab="tone" role="tab" title="直方图与阶调">
+            <svg class="ico" width="15" height="15"><use href="#i-hist"/></svg><span>直方图</span>
+          </button>
+          <button type="button" class="tab" data-tab="curves" role="tab" title="渐变曲线 Gradations">
+            <svg class="ico" width="15" height="15"><use href="#i-curve"/></svg><span>曲线</span>
+          </button>
+          <button type="button" class="tab" data-tab="color" role="tab" title="色彩校正">
+            <svg class="ico" width="15" height="15"><use href="#i-color"/></svg><span>色彩</span>
+          </button>
+          <button type="button" class="tab" data-tab="density" role="tab" title="去色罩 / Cineon 密度域">
+            <svg class="ico" width="15" height="15"><use href="#i-density"/></svg><span>去色罩</span>
+          </button>
+          <button type="button" class="tab" data-tab="detail" role="tab" title="细节 / 纹理">
+            <svg class="ico" width="15" height="15"><use href="#i-detail"/></svg><span>细节</span>
+          </button>
+          <button type="button" class="tab" data-tab="output" role="tab" title="输出与文件信息">
+            <svg class="ico" width="15" height="15"><use href="#i-output"/></svg><span>输出</span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="tab-content">
+        <!-- ===== 直方图 / 色调 ===== -->
+        <section class="panel-tab active" data-panel="tone">
+          <div class="hist-toolbar">
+            <button type="button" class="btn small" id="btn-autolevels" title="按直方图自动计算暗部 / 高光截点">
+              <svg class="ico" width="14" height="14"><use href="#i-auto"/></svg><span>自动色阶</span>
+            </button>
+            <button type="button" class="btn small" id="btn-reset" title="重置为文件内原始设置">
+              <svg class="ico" width="14" height="14"><use href="#i-reset"/></svg><span>重置</span>
+            </button>
+            <span class="hist-clip" id="hist-clip"></span>
+          </div>
+
+          <div class="hist-stack">
+            <div class="hist-block">
+              <div class="hist-label"><i class="ch-dot master"></i>复合</div>
+              <div class="hist-box"><canvas id="histogram" width="288" height="84"></canvas></div>
+              <div class="lv-row">
+                <label class="lv-field" title="复合暗部（8-bit 显示；写回 14-bit）"><i class="tri"></i><input class="lv-input requires-file" data-ch="0" data-level="shadow" type="number" min="0" max="255" step="1" value="0" aria-label="复合暗部"></label>
+                <label class="lv-field" title="复合灰点（Gray）"><i class="tri mid"></i><input class="lv-input requires-file" data-ch="0" data-level="gray" type="number" min="1" max="254" step="1" value="128" aria-label="复合中间调"></label>
+                <label class="lv-field" title="复合高光（8-bit 显示；写回 14-bit）"><i class="tri hi"></i><input class="lv-input requires-file" data-ch="0" data-level="highlight" type="number" min="128" max="255" step="1" value="225" aria-label="复合高光"></label>
+              </div>
+            </div>
+
+            <div class="hist-block">
+              <div class="hist-label"><i class="ch-dot r"></i>红</div>
+              <div class="hist-box"><canvas id="hist-r" width="288" height="70"></canvas></div>
+              <div class="lv-row">
+                <label class="lv-field"><i class="tri"></i><input class="lv-input requires-file" data-ch="1" data-level="shadow" type="number" min="0" max="255" step="1" value="0" aria-label="红通道暗部"></label>
+                <label class="lv-field"><i class="tri mid"></i><input class="lv-input requires-file" data-ch="1" data-level="gray" type="number" min="1" max="254" step="1" value="128" aria-label="红通道灰点"></label>
+                <label class="lv-field"><i class="tri hi"></i><input class="lv-input requires-file" data-ch="1" data-level="highlight" type="number" min="128" max="255" step="1" value="225" aria-label="红通道高光"></label>
+              </div>
+            </div>
+
+            <div class="hist-block">
+              <div class="hist-label"><i class="ch-dot g"></i>绿</div>
+              <div class="hist-box"><canvas id="hist-g" width="288" height="70"></canvas></div>
+              <div class="lv-row">
+                <label class="lv-field"><i class="tri"></i><input class="lv-input requires-file" data-ch="2" data-level="shadow" type="number" min="0" max="255" step="1" value="0" aria-label="绿通道暗部"></label>
+                <label class="lv-field"><i class="tri mid"></i><input class="lv-input requires-file" data-ch="2" data-level="gray" type="number" min="1" max="254" step="1" value="128" aria-label="绿通道灰点"></label>
+                <label class="lv-field"><i class="tri hi"></i><input class="lv-input requires-file" data-ch="2" data-level="highlight" type="number" min="128" max="255" step="1" value="225" aria-label="绿通道高光"></label>
+              </div>
+            </div>
+
+            <div class="hist-block">
+              <div class="hist-label"><i class="ch-dot b"></i>蓝</div>
+              <div class="hist-box"><canvas id="hist-b" width="288" height="70"></canvas></div>
+              <div class="lv-row">
+                <label class="lv-field"><i class="tri"></i><input class="lv-input requires-file" data-ch="3" data-level="shadow" type="number" min="0" max="255" step="1" value="0" aria-label="蓝通道暗部"></label>
+                <label class="lv-field"><i class="tri mid"></i><input class="lv-input requires-file" data-ch="3" data-level="gray" type="number" min="1" max="254" step="1" value="128" aria-label="蓝通道灰点"></label>
+                <label class="lv-field"><i class="tri hi"></i><input class="lv-input requires-file" data-ch="3" data-level="highlight" type="number" min="128" max="255" step="1" value="225" aria-label="蓝通道高光"></label>
+              </div>
+            </div>
+          </div>
+
+          <fieldset class="grp">
+            <legend>阶调与明暗</legend>
+            <div class="param">
+              <div class="param-head"><label for="s-highlight">高光 <small>白场截点</small></label><span class="val" data-val="highlight">14400</span></div>
+              <input type="range" id="s-highlight" data-bind="highlight" min="8192" max="16383" step="64" value="14400">
+            </div>
+            <div class="param">
+              <div class="param-head"><label for="s-shadow">暗部 <small>黑场截点</small></label><span class="val" data-val="shadow">960</span></div>
+              <input type="range" id="s-shadow" data-bind="shadow" min="0" max="8192" step="64" value="960">
+            </div>
+            <div class="param">
+              <div class="param-head"><label for="s-gamma">伽马 <small>Gamma</small></label><span class="val" data-val="gamma">2.00</span></div>
+              <input type="range" id="s-gamma" data-bind="gamma" min="1.4" max="2.6" step="0.01" value="2">
+            </div>
+            <div class="param">
+              <div class="param-head"><label for="s-gray">中间调 <small>Gray 灰点</small></label><span class="val" data-val="gray">128</span></div>
+              <input type="range" id="s-gray" data-bind="gray" min="64" max="192" step="1" value="128">
+            </div>
+            <div class="param">
+              <div class="param-head"><label for="s-contrast">对比度 <small>Contrast</small></label><span class="val" data-val="contrast">0</span></div>
+              <input type="range" id="s-contrast" data-bind="contrast" min="-60" max="60" step="1" value="0">
+            </div>
+            <div class="param">
+              <div class="param-head"><label for="s-brightness">亮度 <small>Brightness</small></label><span class="val" data-val="brightness">0</span></div>
+              <input type="range" id="s-brightness" data-bind="brightness" min="-60" max="60" step="1" value="0">
+            </div>
+            <p class="hint">复合色阶滑块作用于全部 RGB 通道；上方四组直方图数值框显示 8-bit 刻度（写回 14-bit，×64），可分别微调单通道 Shadow / Gray / Highlight。自动色阶按当前原片的 0.5% / 99.5% 百分位重算暗部与高光截点。</p>
+          </fieldset>
+        </section>
+
+        <!-- ===== 曲线 ===== -->
+        <section class="panel-tab" data-panel="curves">
+          <fieldset class="grp">
+            <legend>渐变曲线 <small>Gradations</small></legend>
+            <div class="seg tiny ch-seg" id="curve-channels">
+              <button type="button" data-ch="0" class="active">RGB</button>
+              <button type="button" data-ch="1"><i class="dot r"></i>红</button>
+              <button type="button" data-ch="2"><i class="dot g"></i>绿</button>
+              <button type="button" data-ch="3"><i class="dot b"></i>蓝</button>
+            </div>
+            <div class="curve-wrap">
+              <canvas id="curve-canvas" width="300" height="280"></canvas>
+            </div>
+            <div class="curve-foot">
+              <span id="curve-points-info">2 点</span>
+              <button type="button" class="btn small" id="btn-curve-reset">重置本通道</button>
+            </div>
+            <p class="hint">拖动圆点调整；空白处点击新增（≤ 10 点）；双击圆点删除。少于 3 点或全部落在对角线上为分段线性，否则为整条 n−1 次 Bezier（与后端 CPointCurve 一致）。</p>
+          </fieldset>
+          <fieldset class="grp">
+            <legend>当前点坐标</legend>
+            <div class="curve-point-list" id="curve-point-list"></div>
+          </fieldset>
+        </section>
+
+        <!-- ===== 色彩 ===== -->
+        <section class="panel-tab" data-panel="color">
+          <fieldset class="grp">
+            <legend>设置预设 <small>Setup</small></legend>
+            <div class="preset-grid" id="preset-grid" role="listbox" aria-label="内置设置预设"></div>
+          </fieldset>
+
+          <fieldset class="grp">
+            <legend>胶片类型</legend>
+            <div class="seg film-seg" id="film-seg">
+              <button type="button" data-film="0">正片</button>
+              <button type="button" data-film="1">彩色负片</button>
+              <button type="button" data-film="2">黑白负片</button>
+            </div>
+            <p class="hint">切换胶片类型会套用对应标准预设（FilmType 0 / 1 / 2）。</p>
+          </fieldset>
+
+          <fieldset class="grp">
+            <legend>饱和度 <small>Saturation</small></legend>
+            <div class="param">
+              <div class="param-head"><label for="s-saturation">整体饱和</label><span class="val" data-val="saturation">0</span></div>
+              <input type="range" id="s-saturation" data-bind="saturation" min="-50" max="50" step="1" value="0">
+            </div>
+          </fieldset>
+
+          <fieldset class="grp">
+            <legend>选择性色彩 <small>ColorCorr</small></legend>
+            <div class="param">
+              <div class="param-head"><label for="s-cc1"><i class="dot r"></i>红 ← 绿 <small>ColorCorr[1]</small></label><span class="val" data-val="cc1">0</span></div>
+              <input type="range" id="s-cc1" data-bind="cc1" min="-100" max="100" step="1" value="0">
+            </div>
+            <div class="param">
+              <div class="param-head"><label for="s-cc2"><i class="dot r"></i>红 ← 蓝 <small>ColorCorr[2]</small></label><span class="val" data-val="cc2">0</span></div>
+              <input type="range" id="s-cc2" data-bind="cc2" min="-100" max="100" step="1" value="0">
+            </div>
+            <div class="param">
+              <div class="param-head"><label for="s-cc6"><i class="dot g"></i>绿 ← 红 <small>ColorCorr[6]</small></label><span class="val" data-val="cc6">0</span></div>
+              <input type="range" id="s-cc6" data-bind="cc6" min="-100" max="100" step="1" value="0">
+            </div>
+            <div class="param">
+              <div class="param-head"><label for="s-cc8"><i class="dot g"></i>绿 ← 蓝 <small>ColorCorr[8]</small></label><span class="val" data-val="cc8">0</span></div>
+              <input type="range" id="s-cc8" data-bind="cc8" min="-100" max="100" step="1" value="0">
+            </div>
+            <div class="param">
+              <div class="param-head"><label for="s-cc12"><i class="dot b"></i>蓝 ← 红 <small>ColorCorr[12]</small></label><span class="val" data-val="cc12">0</span></div>
+              <input type="range" id="s-cc12" data-bind="cc12" min="-100" max="100" step="1" value="0">
+            </div>
+            <div class="param">
+              <div class="param-head"><label for="s-cc13"><i class="dot b"></i>蓝 ← 绿 <small>ColorCorr[13]</small></label><span class="val" data-val="cc13">0</span></div>
+              <input type="range" id="s-cc13" data-bind="cc13" min="-100" max="100" step="1" value="0">
+            </div>
+            <p class="hint">界面 ±100 ↔ 原始 ColorCorr ±64；后端按 14-bit 偏差量 (cc / 64) × (通道 − 8192) 叠加到目标通道。</p>
+          </fieldset>
+
+          <fieldset class="grp">
+            <legend>白平衡 · 灰点 <small>NeutralPoint</small></legend>
+            <div class="param">
+              <div class="param-head"><label for="s-neutralR"><i class="dot r"></i>红通道中性点</label><span class="val" data-val="neutralR">0</span></div>
+              <input type="range" id="s-neutralR" data-bind="neutralR" min="-100" max="100" step="1" value="0">
+            </div>
+            <div class="param">
+              <div class="param-head"><label for="s-neutralG"><i class="dot g"></i>绿通道中性点</label><span class="val" data-val="neutralG">0</span></div>
+              <input type="range" id="s-neutralG" data-bind="neutralG" min="-100" max="100" step="1" value="0">
+            </div>
+            <div class="param">
+              <div class="param-head"><label for="s-neutralB"><i class="dot b"></i>蓝通道中性点</label><span class="val" data-val="neutralB">0</span></div>
+              <input type="range" id="s-neutralB" data-bind="neutralB" min="-100" max="100" step="1" value="0">
+            </div>
+            <div class="btn-row"><button type="button" class="btn small" id="btn-neutral-reset">重置白平衡</button></div>
+            <p class="hint">±100 ↔ 中性点 8192 ± 2048；对整体画面做平移式灰平衡（NeutralPoint 为本项目自定义的设置扩展键，FlexColor 原版忽略它）。</p>
+          </fieldset>
+        </section>
+
+        <!-- ===== 去色罩 / Cineon 密度域 ===== -->
+        <section class="panel-tab" data-panel="density">
+          <fieldset class="grp density-head">
+            <legend>Cineon 密度域去色罩 <small>独立引擎</small></legend>
+            <label class="chk density-master-check"><input type="checkbox" id="density-enabled" class="requires-file"><span>启用密度域去色罩（优先于原 14-bit 管线）</span></label>
+            <div class="density-status-row">
+              <span class="density-pill" id="density-status">未启用</span>
+              <span class="density-pill" id="density-space-pill">sRGB</span>
+              <button type="button" class="btn tiny" id="density-help-btn" title="打开完整原理与依据">原理与依据</button>
+            </div>
+            <div class="btn-row density-top-actions">
+              <button type="button" class="btn small primary requires-file" id="density-auto" title="按画面密度百分位自动生成 Dmin / Dmax">
+                <svg class="ico" width="13" height="13"><use href="#i-auto"/></svg><span>自动对齐</span>
+              </button>
+              <button type="button" class="btn small requires-file" id="density-reset" title="清空手动增益/偏移并回到自动对齐">
+                <svg class="ico" width="13" height="13"><use href="#i-reset"/></svg><span>重置</span>
+              </button>
+            </div>
+            <p class="hint">把线性透射率转为密度 <b>D = −log10(T)</b>，逐通道将片基 Dmin 对齐到 <b>95/1023</b>、高光 Dmax 对齐到 <b>685/1023</b>，再输出 Cineon Film Log。关闭时继续走原 14-bit FlexColor 管线。</p>
+          </fieldset>
+
+          <fieldset class="grp">
+            <legend>1. 片基 / 白场锚点 <small>95 / 685</small></legend>
+            <div class="density-pick-row">
+              <button type="button" class="btn small requires-file density-pick" id="density-pick-base" data-density-pick="base" title="在画面上点击未曝光片基，三通道 Dmin 将落在 95">吸取片基</button>
+              <button type="button" class="btn small requires-file density-pick" id="density-pick-white" data-density-pick="white" title="在画面上点击 90% 漫射白/高光区域，三通道 Dmax 将落在 685">吸取白场</button>
+            </div>
+            <p class="hint" id="density-pick-hint">点击“吸取片基”后在画面里点选未曝光片基（必须让片基露出，成片再裁掉）；再点“吸取白场”选取高光参考。未取样时自动使用 0.5% / 99.5% 密度百分位。</p>
+            <div class="density-codes" id="density-codes">R — · G — · B —</div>
+            <div class="density-canvas-wrap">
+              <canvas id="density-waveform" width="288" height="92"></canvas>
+            </div>
+            <div class="density-axis-note"><span>0</span><span>95 黑</span><span>470 中灰</span><span>685 白</span><span>1023</span></div>
+          </fieldset>
+
+          <fieldset class="grp">
+            <legend>2. 密度域逐通道对齐</legend>
+            <div class="density-canvas-wrap">
+              <canvas id="density-curves" width="288" height="142"></canvas>
+            </div>
+            <div class="density-axis-note"><span>横轴：绝对密度 D →</span><span>首尾 + 末端曲率对齐</span></div>
+            <label class="chk"><input type="checkbox" id="density-fit" class="requires-file" data-density-bind="FitToCineonBase"><span>贴合 Cineon 片基（95–685；先对齐曲线，再勾选）</span></label>
+
+            <div class="density-subhead">主控</div>
+            <div class="density-slider-row">
+              <label for="d-master-gain">主增益</label>
+              <input type="range" id="d-master-gain" class="requires-file" data-density-bind="MasterGain" min="-0.5" max="0.5" step="0.005" value="0">
+              <span class="ds-val" id="v-master-gain">0.000</span>
+            </div>
+            <div class="density-slider-row">
+              <label for="d-master-shift">主偏移</label>
+              <input type="range" id="d-master-shift" class="requires-file" data-density-bind="MasterShift" min="-0.5" max="0.5" step="0.005" value="0">
+              <span class="ds-val" id="v-master-shift">0.000</span>
+            </div>
+
+            <div class="density-subhead"><i class="ch-dot r"></i>红通道</div>
+            <div class="density-slider-row">
+              <label for="d-r-gain">增益</label>
+              <input type="range" id="d-r-gain" class="requires-file" data-density-bind="ChannelGain.0" min="-0.5" max="0.5" step="0.005" value="0">
+              <span class="ds-val" id="v-r-gain">0.000</span>
+            </div>
+            <div class="density-slider-row">
+              <label for="d-r-shift">偏移</label>
+              <input type="range" id="d-r-shift" class="requires-file" data-density-bind="ChannelShift.0" min="-0.5" max="0.5" step="0.005" value="0">
+              <span class="ds-val" id="v-r-shift">0.000</span>
+            </div>
+
+            <div class="density-subhead"><i class="ch-dot g"></i>绿通道</div>
+            <div class="density-slider-row">
+              <label for="d-g-gain">增益</label>
+              <input type="range" id="d-g-gain" class="requires-file" data-density-bind="ChannelGain.1" min="-0.5" max="0.5" step="0.005" value="0">
+              <span class="ds-val" id="v-g-gain">0.000</span>
+            </div>
+            <div class="density-slider-row">
+              <label for="d-g-shift">偏移</label>
+              <input type="range" id="d-g-shift" class="requires-file" data-density-bind="ChannelShift.1" min="-0.5" max="0.5" step="0.005" value="0">
+              <span class="ds-val" id="v-g-shift">0.000</span>
+            </div>
+
+            <div class="density-subhead"><i class="ch-dot b"></i>蓝通道 <small>B 层曲线最陡、信噪比最差，黑位可略低</small></div>
+            <div class="density-slider-row">
+              <label for="d-b-gain">增益</label>
+              <input type="range" id="d-b-gain" class="requires-file" data-density-bind="ChannelGain.2" min="-0.5" max="0.5" step="0.005" value="0">
+              <span class="ds-val" id="v-b-gain">0.000</span>
+            </div>
+            <div class="density-slider-row">
+              <label for="d-b-shift">偏移</label>
+              <input type="range" id="d-b-shift" class="requires-file" data-density-bind="ChannelShift.2" min="-0.5" max="0.5" step="0.005" value="0">
+              <span class="ds-val" id="v-b-shift">0.000</span>
+            </div>
+            <div class="density-bp-row">
+              <span>黑位偏移（码值）</span>
+              <label><i class="ch-dot r"></i><input type="number" id="d-bp-r" class="density-num requires-file" data-density-bind="Blackpoint.0" min="-32" max="32" step="1" value="0"></label>
+              <label><i class="ch-dot g"></i><input type="number" id="d-bp-g" class="density-num requires-file" data-density-bind="Blackpoint.1" min="-32" max="32" step="1" value="0"></label>
+              <label><i class="ch-dot b"></i><input type="number" id="d-bp-b" class="density-num requires-file" data-density-bind="Blackpoint.2" min="-32" max="32" step="1" value="0"></label>
+            </div>
+            <div class="density-diag" id="density-diag">对齐诊断：—</div>
+          </fieldset>
+
+          <fieldset class="grp">
+            <legend>3. 输入 / 输出色彩管理</legend>
+            <label class="field-label" for="density-input-space">输入色域（假定 scene-linear）</label>
+            <select id="density-input-space" class="text-input select requires-file" data-density-bind="InputSpace">
+              <option value="direct">3F 线性原片（不转换）</option>
+              <option value="AdobeRGB">Adobe RGB (1998)</option>
+              <option value="ProPhoto">ProPhoto RGB</option>
+              <option value="Rec2020">Rec.2020</option>
+              <option value="Rec709">Rec.709 / sRGB</option>
+            </select>
+            <div class="density-slider-row">
+              <label for="d-input-gain">输入增益</label>
+              <input type="range" id="d-input-gain" class="requires-file" data-density-bind="InputGain" min="0.25" max="2.5" step="0.01" value="1">
+              <span class="ds-val" id="v-input-gain">1.00</span>
+            </div>
+            <label class="field-label spaced" for="density-output-space">输出空间</label>
+            <select id="density-output-space" class="text-input select requires-file" data-density-bind="OutputSpace">
+              <option value="sRGB">sRGB 显示（嵌入 sRGB ICC）</option>
+              <option value="Rec709">Rec.709 显示（Gamma 2.4）</option>
+              <option value="ARRI LogC3">ARRI LogC3（EI 800，中间片）</option>
+              <option value="Cineon10">Cineon 10-bit 对数（中间片）</option>
+            </select>
+            <p class="hint" id="density-space-hint">sRGB / Rec.709 会完整执行 Cineon → 线性 → 显示编码，避免导出“发灰”；ARRI LogC3 / Cineon 为 Log 中间片，供外部套 LUT / 转换。</p>
+          </fieldset>
+
+          <fieldset class="grp">
+            <legend>4. 个性化调整 <small>对齐之后</small></legend>
+            <div class="density-slider-row">
+              <label for="d-exposure">曝光 EV</label>
+              <input type="range" id="d-exposure" class="requires-file" data-density-bind="Exposure" min="-3" max="3" step="0.05" value="0">
+              <span class="ds-val" id="v-exposure">0.00</span>
+            </div>
+            <div class="density-slider-row">
+              <label for="d-contrast">对比度</label>
+              <input type="range" id="d-contrast" class="requires-file" data-density-bind="Contrast" min="-100" max="100" step="1" value="0">
+              <span class="ds-val" id="v-contrast">0</span>
+            </div>
+            <div class="density-slider-row">
+              <label for="d-saturation">饱和度</label>
+              <input type="range" id="d-saturation" class="requires-file" data-density-bind="Saturation" min="-100" max="100" step="1" value="0">
+              <span class="ds-val" id="v-saturation">0</span>
+            </div>
+            <div class="density-slider-row">
+              <label for="d-temperature">色温</label>
+              <input type="range" id="d-temperature" class="requires-file" data-density-bind="Temperature" min="-100" max="100" step="1" value="0">
+              <span class="ds-val" id="v-temperature">0</span>
+            </div>
+            <div class="density-slider-row">
+              <label for="d-tint">色调</label>
+              <input type="range" id="d-tint" class="requires-file" data-density-bind="Tint" min="-100" max="100" step="1" value="0">
+              <span class="ds-val" id="v-tint">0</span>
+            </div>
+            <p class="hint">对应笔记里的“节点 2/3 个性化调整”：电影卷（如 5207）可适当加一点饱和度；不要把它混进密度对齐节点。</p>
+          </fieldset>
+
+          <fieldset class="grp">
+            <legend>5. 同卷设置</legend>
+            <div class="density-roll-save">
+              <input type="text" class="text-input" id="density-roll-name" maxlength="60" placeholder="例如：5207 第 3 卷 / 室内灯光" autocomplete="off">
+              <button type="button" class="btn small requires-file" id="density-roll-save">保存</button>
+            </div>
+            <div class="density-roll-apply">
+              <select id="density-roll-select" class="text-input select"><option value="">（暂无同卷设置）</option></select>
+              <button type="button" class="btn small requires-file" id="density-roll-apply">套用</button>
+              <button type="button" class="btn small" id="density-roll-delete" title="删除选中的同卷设置">删除</button>
+            </div>
+            <p class="hint">同一胶卷、相同光线、相同冲洗与曝光条件可复用同一套参数；换卷或换光线时再重新取样。</p>
+          </fieldset>
+
+          <fieldset class="grp density-principles-mini">
+            <legend>原理与边界（摘要）</legend>
+            <ul class="density-mini-list">
+              <li>去色罩的本质：橙黄色片基让 R/G/B 三通道密度不同；把各通道片基 Dmin 各自锚定到 95，色罩就被按通道消掉，不需要找灰点。</li>
+              <li>输入必须是 scene-linear：3F 线性 14-bit 或未压缩 16-bit 线性 TIFF；<b>扫描 JPG / 8-bit TIFF 不支持</b>；Lightroom/ACR 导出的 TIFF 不是 scene-linear。</li>
+              <li>对齐判据：波形图 95/1023、685/1023；三通道曲线首尾重合、末端曲率趋势一致；B 层曲线最陡、信噪比最差。</li>
+              <li>输出：sRGB/Rec.709 为成片；ARRI LogC3 / Cineon 10-bit 为中间片，需在后期软件套 LUT；导出“发灰”通常是缺了最后一步显示转换。</li>
+              <li>与 NLP：NLP 一键、适合批量；本方法手动但宽容度更高、更适合继续调色，乐凯等难校色片更依赖手动。</li>
+            </ul>
+            <button type="button" class="btn small wide" id="density-help-btn2">查看完整原理、工作流与参考来源...</button>
+          </fieldset>
+        </section>
+
+        <!-- ===== 细节 ===== -->
+        <section class="panel-tab" data-panel="detail">
+          <fieldset class="grp">
+            <legend>USM 锐化 <small>Unsharp Mask</small></legend>
+            <div class="check-row">
+              <label class="chk"><input type="checkbox" data-toggle="ApplyUSM"><span>启用 USM 锐化</span></label>
+            </div>
+            <div class="param">
+              <div class="param-head"><label for="s-usmAmount">强度 <small>USMAmount</small></label><span class="val" data-val="usmAmount">0</span></div>
+              <input type="range" id="s-usmAmount" data-bind="usmAmount" min="-100" max="150" step="1" value="0">
+            </div>
+            <div class="param">
+              <div class="param-head"><label for="s-usmRadius">半径 <small>USMRadius</small></label><span class="val" data-val="usmRadius">10</span></div>
+              <input type="range" id="s-usmRadius" data-bind="usmRadius" min="1" max="40" step="1" value="10">
+            </div>
+            <div class="param">
+              <div class="param-head"><label for="s-usmDark">暗部限制 <small>USMDarkLimit</small></label><span class="val" data-val="usmDark">10</span></div>
+              <input type="range" id="s-usmDark" data-bind="usmDark" min="0" max="50" step="1" value="10">
+            </div>
+            <div class="param">
+              <div class="param-head"><label for="s-usmNoise">噪声限制 <small>USMNoiseLimit</small></label><span class="val" data-val="usmNoise">0</span></div>
+              <input type="range" id="s-usmNoise" data-bind="usmNoise" min="0" max="50" step="1" value="0">
+            </div>
+          </fieldset>
+
+          <fieldset class="grp">
+            <legend>彩色降噪 <small>ColorNoise</small></legend>
+            <div class="check-row">
+              <label class="chk"><input type="checkbox" data-toggle="ApplyColorNoise"><span>启用彩色降噪</span></label>
+            </div>
+            <div class="param">
+              <div class="param-head"><label for="s-colorNoiseRadius">降噪半径 <small>ColorNoiseRadius</small></label><span class="val" data-val="colorNoiseRadius">4</span></div>
+              <input type="range" id="s-colorNoiseRadius" data-bind="colorNoiseRadius" min="1" max="20" step="1" value="4">
+            </div>
+          </fieldset>
+
+          <div class="note-card">
+            <b>重建说明</b>
+            <p>USM 的半径/强度映射与彩色降噪（Chroma 中值滤波）属于合理重建；公开资料只给出参数语义，没有逐位公式。所有处理都在 14-bit 域完成后再打包输出。</p>
+          </div>
+        </section>
+
+        <!-- ===== 输出 ===== -->
+        <section class="panel-tab" data-panel="output">
+          <fieldset class="grp">
+            <legend>当前文件</legend>
+            <div class="facts compact" id="file-facts">
+              <div class="fact"><span>尺寸</span><b id="fact-dims">—</b></div>
+              <div class="fact"><span>分辨率</span><b id="fact-dpi">—</b></div>
+              <div class="fact"><span>原始编码</span><b id="fact-encoding">—</b></div>
+              <div class="fact"><span>设备</span><b id="fact-scanner">—</b></div>
+              <div class="fact"><span>片夹 / 画幅</span><b id="fact-frame">—</b></div>
+              <div class="fact"><span>扫描取数</span><b id="fact-take">—</b></div>
+              <div class="fact"><span>设置来源</span><b id="fact-settings-src">—</b></div>
+              <div class="fact"><span>文件大小</span><b id="fact-size">—</b></div>
+              <div class="fact"><span>设置数量</span><b id="fact-settings-count">—</b></div>
+            </div>
+            <div class="notice-box hidden" id="notice-box"></div>
+          </fieldset>
+
+          <fieldset class="grp">
+            <legend>导出当前照片</legend>
+            <button type="button" class="btn ghost wide export-batch-link" id="btn-open-batch-export" title="按各自设置一次导出图库中的所有照片">
+              <svg class="ico" width="15" height="15"><use href="#i-export-modern"/></svg><span>批量导出整个图库…</span>
+            </button>
+            <div class="field-label spaced">格式</div>
+            <div class="seg" id="format-seg">
+              <button type="button" data-format="jpg" class="active">JPEG</button>
+              <button type="button" data-format="tif">TIFF</button>
+              <button type="button" data-format="png">PNG</button>
+            </div>
+            <div class="field-label spaced">位深</div>
+            <div class="seg" id="bits-seg">
+              <button type="button" data-bits="8" class="active">8-bit</button>
+              <button type="button" data-bits="16">16-bit</button>
+            </div>
+            <p class="hint" id="bits-hint">JPEG 固定 8-bit；质量 ≥95 自动使用 4:4:4 无色度抽样，接近无损、文件更大。16-bit 归档请选择 TIFF。</p>
+            <div class="param hidden" id="row-jpg-quality">
+              <div class="param-head"><label for="out-quality">JPEG 质量</label><span class="val" id="out-quality-val">98</span></div>
+              <input type="range" id="out-quality" min="1" max="100" step="1" value="98">
+            </div>
+            <div class="field-label spaced">输出位置（可选）</div>
+            <div class="input-row">
+              <input class="text-input" id="out-path" placeholder="留空 → out/&lt;文件名&gt;_developed.jpg" autocomplete="off">
+              <button type="button" class="btn ghost" id="out-browse-btn" title="选择输出文件夹">选择文件夹…</button>
+            </div>
+            <p class="hint">可直接填写文件夹或完整文件路径；留空写入项目 <code>out/</code>；目标已存在会自动追加 _2、_3…，不会覆盖已有文件。</p>
+            <button type="button" class="btn wide accent" id="btn-export-panel">
+              <svg class="ico" width="16" height="16"><use href="#i-export-modern"/></svg><span id="btn-export-panel-label">导出当前照片（JPEG · Q98 · 4:4:4）</span>
+            </button>
+            <div class="result-card hidden" id="export-result"></div>
+          </fieldset>
+
+          <fieldset class="grp">
+            <legend>3F 工程文件</legend>
+            <p class="hint">把当前设置写入新的 3F：原始 14-bit 像素原样保留（gamma-2 编码），同步重算 IFD1 校正预览、IFD2 未校正预览、0xC519 XML、0xB4C5 二进制设置与 0xC51A 缩略图。</p>
+            <div class="field-label spaced">另存路径（可选）</div>
+            <input class="text-input" id="out-savepath" placeholder="留空 → out/&lt;文件名&gt;_edit.fff" autocomplete="off">
+            <button type="button" class="btn wide requires-file" id="btn-save3f-panel">另存为 3F</button>
+            <div class="result-card hidden" id="save-result"></div>
+          </fieldset>
+
+          <fieldset class="grp">
+            <legend>当前文件技术摘要</legend>
+            <div class="facts compact" id="output-file-facts">
+              <div class="fact"><span>IFD0</span><b>—</b></div>
+              <div class="fact"><span>预览 IFD1 / IFD2</span><b>—</b></div>
+              <div class="fact"><span>0xC519 XML</span><b>—</b></div>
+              <div class="fact"><span>0xB4C5 二进制</span><b>—</b></div>
+              <div class="fact"><span>缩略图 0xC51A</span><b>—</b></div>
+              <div class="fact"><span>字节序 / 标签数</span><b>—</b></div>
+              <div class="fact"><span>SourceInfo 0xB4C7</span><b>—</b></div>
+              <div class="fact"><span>SHA-256 前 16 位</span><b>—</b></div>
+            </div>
+          </fieldset>
+        </section>
+      </div>
+    </aside>
+  </main>
+
+  <!-- ============ 经典状态栏 ============ -->
+  <footer class="statusbar">
+    <div class="sb-panel sb-status"><span class="status-dot" id="status-dot"></span><span id="status-text">就绪</span></div>
+    <div class="sb-panel sb-mid" id="status-mid" title=""></div>
+    <div class="sb-panel sb-sub" id="stage-file-sub">—</div>
+    <div class="sb-spacer"></div>
+    <div class="sb-panel sb-cell" id="status-develop">—</div>
+    <div class="sb-panel sb-cell" id="status-zoom">—</div>
+    <div class="sb-panel sb-cell" id="status-rev">rev 0</div>
+  </footer>
+</div>
+
+<!-- ============ 导入照片对话框 ============ -->
+<div class="modal-backdrop hidden" id="modal-open" role="dialog" aria-modal="true" aria-labelledby="modal-open-title">
+  <div class="modal dialog import-dialog">
+    <div class="dlg-titlebar">
+      <svg class="ico" width="16" height="16"><use href="#i-plus-image"/></svg>
+      <span class="dlg-title" id="modal-open-title">导入照片</span>
+      <button type="button" class="dlg-close" data-close="modal-open" aria-label="关闭">
+        <svg class="ico" width="14" height="14"><use href="#i-x"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div class="dlg-heading">导入照片到图库</div>
+      <div class="modal-sub">支持 FlexColor 3F（.fff / .3f）与未压缩 16-bit 线性 TIFF（.tif / .tiff）。一次可选择多张，或直接导入整个文件夹（含子文件夹，不复制源文件）；每张照片的调整独立保存。</div>
+      <div class="import-primary-row">
+        <button type="button" class="btn accent big import-main-btn" id="open-browse-btn">
+          <svg class="ico" width="18" height="18"><use href="#i-plus-image"/></svg>
+          <span>浏览并导入照片…（可多选）</span>
+        </button>
+        <button type="button" class="btn ghost big" id="open-folder-btn">
+          <svg class="ico" width="17" height="17"><use href="#i-folder-open"/></svg>
+          <span>导入文件夹…</span>
+        </button>
+        <label class="btn ghost big" for="open-upload-input">
+          <svg class="ico" width="16" height="16"><use href="#i-import"/></svg>
+          <span>上传到工作区…</span>
+        </label>
+        <input type="file" id="open-upload-input" accept=".fff,.3f,.FFF,.3F,.tif,.tiff,.TIF,.TIFF" multiple hidden>
+      </div>
+      <div class="import-drop-hint">
+        <svg class="ico" width="15" height="15"><use href="#i-image"/></svg>
+        <span>也可以把多张照片或整个文件夹直接拖进窗口任意位置。浏览器上传的文件会先保存到工作区 <code>out/imports</code> 再导入；通过“选择照片 / 导入文件夹”则直接原地读取，不占用额外磁盘。</span>
+      </div>
+      <details class="import-advanced">
+        <summary>按路径导入（高级）</summary>
+        <label class="field-label" for="open-path-input">文件或文件夹路径（可粘贴多行，或用分号分隔）</label>
+        <div class="input-row">
+          <input class="text-input" id="open-path-input" placeholder="例如 D:\Scans\Roll01 或 D:\Scans\001_01.tif" autocomplete="off" spellcheck="false">
+          <button type="button" class="btn ghost" id="open-path-go">添加到图库</button>
+        </div>
+      </details>
+      <div class="open-lists-grid">
+        <div class="list-section">
+          <div class="field-label">内置示例</div>
+          <div class="file-list" id="open-examples"></div>
+        </div>
+        <div class="list-section">
+          <div class="field-label">最近打开</div>
+          <div class="file-list" id="open-recent"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 批量导出对话框 ============ -->
+<div class="modal-backdrop hidden" id="modal-batch-export" role="dialog" aria-modal="true" aria-labelledby="modal-batch-export-title">
+  <div class="modal dialog batch-dialog">
+    <div class="dlg-titlebar">
+      <svg class="ico" width="16" height="16"><use href="#i-export-modern"/></svg>
+      <span class="dlg-title" id="modal-batch-export-title">批量导出图库</span>
+      <button type="button" class="dlg-close" data-close="modal-batch-export" aria-label="关闭">
+        <svg class="ico" width="14" height="14"><use href="#i-x"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div class="dlg-heading">一次导出全部照片</div>
+      <div class="modal-sub" id="batch-count-text">图库中的照片将按各自的设置逐张显影并导出到同一文件夹。</div>
+
+      <div class="field-label spaced">格式</div>
+      <div class="seg" id="batch-format-seg">
+        <button type="button" data-format="jpg" class="active">JPEG</button>
+        <button type="button" data-format="tif">TIFF</button>
+        <button type="button" data-format="png">PNG</button>
+      </div>
+      <div class="field-label spaced">位深</div>
+      <div class="seg" id="batch-bits-seg">
+        <button type="button" data-bits="8" class="active">8-bit</button>
+        <button type="button" data-bits="16">16-bit</button>
+      </div>
+      <p class="hint" id="batch-bits-hint">JPEG 固定 8-bit；质量 ≥95 自动使用 4:4:4 无色度抽样。TIFF 可选 8 / 16-bit 无损。</p>
+      <div class="param hidden" id="batch-row-jpg-quality">
+        <div class="param-head"><label for="batch-quality">JPEG 质量</label><span class="val" id="batch-quality-val">98</span></div>
+        <input type="range" id="batch-quality" min="1" max="100" step="1" value="98">
+      </div>
+      <div class="field-label spaced">输出文件夹</div>
+      <div class="input-row">
+        <input class="text-input" id="batch-out-dir" placeholder="留空 → out/batch_&lt;日期时间&gt;/" autocomplete="off">
+        <button type="button" class="btn ghost" id="batch-browse-dir">选择文件夹…</button>
+      </div>
+      <p class="hint">同名文件会自动追加 _2、_3…，不会覆盖已有文件；源照片不会被修改。</p>
+
+      <div class="batch-progress hidden" id="batch-progress" role="status" aria-live="polite">
+        <div class="bp-head"><span class="fs-spinner" aria-hidden="true"></span><span id="batch-progress-text">正在准备…</span><span class="bp-pct" id="batch-progress-pct">0%</span></div>
+        <div class="bp-track"><div class="bp-fill" id="batch-progress-fill"></div></div>
+      </div>
+      <div class="batch-result hidden" id="batch-result"></div>
+
+      <div class="dialog-buttons batch-actions">
+        <button type="button" class="btn ghost" id="batch-open-dir" hidden>
+          <svg class="ico" width="15" height="15"><use href="#i-folder-open"/></svg><span>打开输出文件夹</span>
+        </button>
+        <span class="flex-spacer"></span>
+        <button type="button" class="btn ghost" data-close="modal-batch-export" id="batch-close-btn">关闭</button>
+        <button type="button" class="btn accent" id="batch-start-export">
+          <svg class="ico" width="16" height="16"><use href="#i-export-modern"/></svg><span id="batch-start-label">开始批量导出</span>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 通用确认对话框 ============ -->
+<div class="modal-backdrop hidden" id="modal-confirm" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+  <div class="modal dialog confirm-dialog">
+    <div class="dlg-titlebar">
+      <svg class="ico" width="16" height="16"><use href="#i-trash"/></svg>
+      <span class="dlg-title" id="confirm-title">确认操作</span>
+      <button type="button" class="dlg-close" data-close="modal-confirm" aria-label="关闭">
+        <svg class="ico" width="14" height="14"><use href="#i-x"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div class="confirm-message" id="confirm-message"></div>
+      <div class="dialog-buttons">
+        <span class="flex-spacer"></span>
+        <button type="button" class="btn ghost" id="confirm-cancel">取消</button>
+        <button type="button" class="btn danger" id="confirm-ok">确认</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 模拟扫描对话框 ============ -->
+<div class="modal-backdrop hidden" id="modal-scan" role="dialog" aria-modal="true" aria-labelledby="modal-scan-title">
+  <div class="modal dialog wide">
+    <div class="dlg-titlebar">
+      <svg class="ico" width="14" height="14"><use href="#i-scan"/></svg>
+      <span class="dlg-title" id="modal-scan-title">模拟扫描 · Flextight 848</span>
+      <button type="button" class="dlg-close" data-close="modal-scan" aria-label="关闭">×</button>
+    </div>
+    <div class="modal-body scan-wrap">
+      <div class="modal-sub">走完 848 流程的关键环节：INQUIRY → 固件校验 → 片夹光学码 → take / SET WINDOW → 白 / 暗校准 → READ(10) 分块 → 写出 3F</div>
+      <div class="scan-layout">
+        <div class="scan-form">
+          <fieldset class="grp">
+            <legend>扫描参数</legend>
+            <label class="field-label" for="scan-frame">胶片画幅</label>
+            <select class="text-input select" id="scan-frame"></select>
+
+            <div class="field-label spaced">扫描分辨率</div>
+            <div class="seg" id="scan-dpi-seg">
+              <button type="button" data-dpi="950" class="active">950</button>
+              <button type="button" data-dpi="1200">1200</button>
+              <button type="button" data-dpi="1600">1600</button>
+            </div>
+
+            <div class="field-label spaced">场景</div>
+            <div class="seg" id="scan-scene-seg">
+              <button type="button" data-scene="demo" class="active">演示照片</button>
+              <button type="button" data-scene="procedural">薄暮</button>
+              <button type="button" data-scene="chart">色卡</button>
+            </div>
+
+            <fieldset class="grp nested">
+              <legend>预计输出</legend>
+              <div class="scan-estimate" id="scan-estimate">
+                <div class="est-row"><span>像素尺寸</span><b>—</b></div>
+                <div class="est-row"><span>取数 take</span><b>—</b></div>
+                <div class="est-row"><span>3F 预计体积</span><b>—</b></div>
+              </div>
+            </fieldset>
+            <div class="fw-note" id="scan-fw-note">固件：检查中…</div>
+          </fieldset>
+        </div>
+
+        <div class="terminal" id="scan-terminal">
+          <div class="terminal-head">
+            <span class="t-dots"><i></i><i></i><i></i></span>
+            <span class="t-title">SCSISCAN · \\.\Scanner0（模拟） · 848 Protocol 2</span>
+          </div>
+          <div class="terminal-body" id="scan-log">
+            <div class="log-welcome">FlexColor Reborn 模拟扫描仪就绪。选择画幅与分辨率后点击“开始扫描”。</div>
+          </div>
+        </div>
+      </div>
+      <div class="dialog-buttons">
+        <button type="button" class="btn primary" id="scan-start">开始扫描</button>
+        <button type="button" class="btn" data-close="modal-scan" id="scan-cancel">取消</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 关于对话框 ============ -->
+<div class="modal-backdrop hidden" id="modal-about" role="dialog" aria-modal="true" aria-labelledby="modal-about-title">
+  <div class="modal dialog about-dialog">
+    <div class="dlg-titlebar">
+      <svg class="ico" width="14" height="14"><use href="#i-app"/></svg>
+      <span class="dlg-title" id="modal-about-title">关于 FlexColor Reborn</span>
+      <button type="button" class="dlg-close" data-close="modal-about" aria-label="关闭">×</button>
+    </div>
+    <div class="modal-body about-body">
+      <div class="about-head">
+        <svg class="ico" width="34" height="34"><use href="#i-app"/></svg>
+        <div>
+          <div class="about-name">FlexColor Reborn <small id="about-version">v1.4.2</small></div>
+          <div class="modal-sub">洁净室重写版 · 与 Hasselblad / Flextight 权利人无关联</div>
+        </div>
+      </div>
+      <p class="about-intro">以公开逆向笔记（flexdrum docs/re 等）与自行解包的 FlexColor 4.8.9.1 安装包为规格来源，独立重写的 3F 显影工作台；密度域去色罩按公开 Cineon 理论与摄影社区公开讨论的数学独立实现。全程不复制、不链接任何哈苏二进制、ICC、图标或固件，也不复制 NamiColor 等 GPL 源码；原始安装包只读分析，运行时从不调用。</p>
+      <div class="about-grid">
+        <fieldset class="grp">
+          <legend>已实现</legend>
+          <ul class="about-list">
+            <li>3F 容器读写：0xC519 XML、0xB4C5 二进制设置、0xB4C7 SourceInfo、0xC51A 缩略图、IFD0/1/2</li>
+            <li>14-bit 显影管线：Gamma、负片曲线、点曲线（线性 / Bezier）、色阶、斜率限制、ColorCorr、Saturation、USM、彩色降噪</li>
+            <li>16-bit 线性 TIFF 输入（未压缩 RGB/RGBA）与 Cineon 密度域去色罩：片基/白场吸管、自动对齐、三通道 Gain/Shift、波形与绝对密度曲线、同卷设置、sRGB / Rec.709 / ARRI LogC3 / Cineon 10-bit 输出</li>
+            <li>Flextight 848 协议模型：CDB 规则、SET WINDOW 68 B、READ(10) 分块、Sense 表、模式页</li>
+            <li>848 固件校验（OSCode R185 / P3Main v10 / P3CCD v3）与下载分块计划</li>
+            <li>33 格光学码 15-bit 片夹编解码与标准片夹表</li>
+            <li>模拟 848 扫描（含校准数学与结构化日志）</li>
+            <li>TIFF 8/16-bit、JPEG、PNG 导出（sRGB ICC，JPEG 质量 ≥95 时 4:4:4 无色度抽样）</li>
+            <li>多张照片图库：原生多选导入 / 导入文件夹 / 多文件拖放与上传，每张独立保存设置，底部胶片条随时切换</li>
+            <li>批量工作流：整个图库一键自动色阶 / 去色罩自动对齐，按各自设置批量导出并实时显示进度与逐张结果</li>
+          </ul>
+        </fieldset>
+        <fieldset class="grp">
+          <legend>范围边界（未实现 / 近似）</legend>
+          <ul class="about-list">
+            <li>相机联机拍摄、Photoshop 3F 插件、Shell 扩展、FCRP 服务</li>
+            <li>灰尘 / 划痕自动修复（ApplyDust 不生效）</li>
+            <li>真实 848 实机扫描流程未验证；实机传输层按公开结构体实现，仅提供“检测实机”</li>
+            <li>Contrast/Brightness、USM 映射、彩色降噪、Lightness 为合理重建（近似）</li>
+            <li>外部 3D LUT 文件不自动载入；ARRI LogC3 / Cineon 中间片可导出后在 Resolve / 其他后期软件套 LUT</li>
+            <li>BigTIFF、压缩 TIFF 不支持；JPEG/PNG 固定 8-bit；TIFF 输入不能另存为 3F</li>
+          </ul>
+        </fieldset>
+      </div>
+      <fieldset class="grp">
+        <legend>运行环境</legend>
+        <div class="about-facts" id="about-facts"></div>
+      </fieldset>
+      <fieldset class="grp">
+        <legend>去色罩原理</legend>
+        <p class="hint">本版本内置完整的 Cineon 密度域理论、操作步骤、评论区修正、输入输出边界与参考来源。</p>
+        <button type="button" class="btn small" id="about-density-help">打开《去色罩原理与依据》完整说明...</button>
+      </fieldset>
+      <div class="clean-banner">洁净室声明：本软件为独立实现（clean-room rewrite），不是哈苏官方产品，也不包含或分发任何哈苏版权素材。FlexColor、Hasselblad、Flextight 为其各自权利人的商标。</div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 去色罩原理与依据（内置完整帮助） ============ -->
+<div class="modal-backdrop hidden" id="modal-density-help" role="dialog" aria-modal="true" aria-labelledby="modal-density-help-title">
+  <div class="modal dialog wide density-help-dialog">
+    <div class="dlg-titlebar">
+      <svg class="ico" width="14" height="14"><use href="#i-density"/></svg>
+      <span class="dlg-title" id="modal-density-help-title">去色罩原理与依据 · Cineon 密度域完整说明</span>
+      <button type="button" class="dlg-close" data-close="modal-density-help" aria-label="关闭">×</button>
+    </div>
+    <div class="modal-body help-body">
+      <div class="help-lead">
+        <div class="dlg-heading">从“为什么发橙”到“逐通道对齐到 95/685”</div>
+        <p>本页是 FlexColor Reborn 内置的去色罩技术说明，整合了小红书笔记《很多朋友对去色罩还是很头疼》（作者 Mo0OLi，2025-06-24 发布、2025-09-03 最后更新）的正文、8 张配图、正文引用的 Cineon 理论，以及该笔记全部 104 条评论（33 条一级评论 + 71 条回复）中公开讨论的方法、修正与边界。所有算法为本项目按公开数学独立实现，不复制任何 GPL 源码。</p>
+      </div>
+
+      <section class="help-section">
+        <h3>一、色罩是什么，为什么普通白平衡不够</h3>
+        <p>彩色负片的片基不是透明的，而是带橙黄色。扫描仪或相机翻拍时，光线穿过片基和染料层，蓝通道被片基吸收得最多、红通道最少，因此同一块未曝光片基在 RAW 里呈现明显偏橙的 R &gt; G &gt; B。这个由片基和染料层叠加产生的整体偏色就是“色罩”（orange mask）。</p>
+        <p>它不是一个固定的 RGB 偏移：不同通道的密度不同、反差也不同。直接在显示 RGB 里拉白平衡或找灰点，只能做近似校正，容易把高光和暗部一起带偏；在密度域按通道分别对齐黑白场，才能把“片基造成的色罩”和“场景本身的颜色”分开。</p>
+      </section>
+
+      <section class="help-section">
+        <h3>二、理论基础：密度域与 Cineon 对数编码</h3>
+        <p>胶片扫描仪测到的是透射率 T，而胶片特性通常用密度 D 描述：</p>
+        <div class="help-formula">D = log10(1 / T) = −log10(T)</div>
+        <p>在 scene-linear 数据中，令 <b>T = raw / raw_max</b>（3F 的 14-bit raw_max = 16383；16-bit TIFF 的 raw_max = 65535），即可得到每通道密度 D。Cineon 10-bit 对数编码每码约 <b>0.002 密度</b>，1023 码覆盖约 <b>2.048 D</b>；其关键锚点为：</p>
+        <table class="help-table">
+          <thead><tr><th>锚点</th><th>10-bit 码值</th><th>含义</th></tr></thead>
+          <tbody>
+            <tr><td>Dmin / 黑点</td><td>95 / 1023</td><td>未曝光片基的最低密度处；低于 95 属于“比片基更黑”的区域</td></tr>
+            <tr><td>18% 中灰</td><td>约 470 / 1023</td><td>中灰参考，约 18% 反射率</td></tr>
+            <tr><td>90% 漫射白 / 白点</td><td>685 / 1023</td><td>高光参考；高于 685 是比白更亮的高光</td></tr>
+          </tbody>
+        </table>
+        <p>现代 ARRI LogC / Sony S-Log 等 Log 编码都受到 Cineon 思路影响。把负片显影成 Cineon 对数中间片，再通过标准色彩管理转到 Rec.709 / sRGB，或先转到 ARRI Wide Gamut + LogC3 再套还原 LUT，就是笔记后半段的工作流。</p>
+        <p class="help-note">为什么必须在密度域：NamiColor 的作者说明扫描仪测的是透射率，输入需先取 log10 转到密度域；线性/透射率域里各通道曲率不同，很难用统一 gain 对齐；常规 gamma 修正只是对数的近似。NamiColor 3.1 源码注释用 <b>93/1023</b> 做 postLift，与理论/笔记中的 <b>95/1023</b> 相差 2 码；本软件采用 95 作为片基锚点，并允许 ±32 码黑位偏移做微调。</p>
+      </section>
+
+      <section class="help-section">
+        <h3>三、本软件实现的完整公式</h3>
+        <p>对每个通道 c ∈ {R, G, B}：</p>
+        <ol class="help-list">
+          <li>归一化并应用输入增益：<b>T = clip(raw / raw_max × InputGain, ε, 1)</b>；如选择 Adobe RGB / ProPhoto / Rec.709 / Rec.2020 输入色域，先按矩阵转到线性 Rec.2020。</li>
+          <li>取密度：<b>D<sub>c</sub> = −log10(T<sub>c</sub>)</b>。</li>
+          <li>由片基取样得到 D<sub>min,c</sub>，由白场/高光取样得到 D<sub>max,c</sub>；未取样时用预览图密度 0.5% / 99.5% 百分位自动估计。</li>
+          <li>逐通道归一化、增益与偏移：<b>v<sub>c</sub> = (D<sub>c</sub> − D<sub>min,c</sub>) / (D<sub>max,c</sub> − D<sub>min,c</sub>) × gain<sub>c</sub> + shift<sub>c</sub></b>，其中 gain<sub>c</sub> = 1 + MasterGain + ChannelGain<sub>c</sub>，shift<sub>c</sub> = MasterShift + ChannelShift<sub>c</sub>。</li>
+          <li>映射到 Cineon：勾选“贴合 Cineon 片基”时 <b>code<sub>c</sub> = 95 + v<sub>c</sub> × (685 − 95) + Blackpoint<sub>c</sub></b>；未勾选时 code<sub>c</sub> = v<sub>c</sub> × 1023 + Blackpoint<sub>c</sub>（用于先观察曲线对齐，再勾选锚定）。</li>
+          <li>输出：sRGB / Rec.709 走 Cineon → 线性 → 显示 OETF；ARRI LogC3 走 LogC3 EI 800 编码；Cineon 10-bit 直接输出对数码值。</li>
+        </ol>
+        <p>这一步的物理意义：片基在每个通道的密度不同，把每个通道“自己的片基”都映到同一个 95，橙色色罩就在密度域被逐通道抵消；白场同时映到 685，三通道反差也被拉到同一尺度。之后再做曝光、对比、饱和、色温等个性化调整，就不会破坏去色罩结果。</p>
+      </section>
+
+      <section class="help-section">
+        <h3>四、笔记原始工作流与本软件的对应关系</h3>
+        <table class="help-table">
+          <thead><tr><th>笔记步骤（DaVinci + NamiColor 3.0）</th><th>本软件对应功能</th></tr></thead>
+          <tbody>
+            <tr><td>1. 准备 Resolve、NamiColor 3.0（GitHub Releases）、MakeTiff</td><td>不需要外部 DCTL：内置“去色罩”页签直接实现同等数学</td></tr>
+            <tr><td>2. MakeTiff 把翻拍 RAW/扫描 TIFF 转成线性 TIFF，profile 设 Adobe RGB (1998)</td><td>打开未压缩 16-bit 线性 TIFF，输入色域默认 Adobe RGB (1998)；3F 可直接用 14-bit 线性原片</td></tr>
+            <tr><td>3. 导入线性 TIFF、对齐底片；修正：片基需要一定露出作为 Dmin 参照</td><td>“吸取片基”在画面上点未曝光片基，记录 RawBase 并把三通道 Dmin 锚定到 95</td></tr>
+            <tr><td>4. 新建 3 个串行节点（新版扩为 4 个）</td><td>不需要节点图；面板按“锚点 → 对齐 → 输出 → 个性化”顺序排列</td></tr>
+            <tr><td>5. 节点 1 放 NamiColor DCTL（Negatives / Adobe RGB），节点 2 个性化，节点 3 色彩空间转换</td><td>输入/输出色域、逐通道对齐与个性化调整全部内置；输出可选 sRGB / Rec.709 / ARRI LogC3 / Cineon10</td></tr>
+            <tr><td>6. 用 R/G/B Gain/Shift/Blackpoint 对齐三通道曲线首尾（95 / 685），对齐时<b>不要勾</b> Fit to Cineon Base，对齐后再勾</td><td>主增益/偏移 + R/G/B 增益/偏移 + 黑位偏移；可先取消“贴合 Cineon 片基”观察曲线，再勾选；波形图标出 95 / 470 / 685</td></tr>
+            <tr><td>7. 抓取静帧 → 导出 TIFF → 外部软件除尘</td><td>“输出与文件信息”导出 8/16-bit TIFF、JPEG、PNG；输出空间与 ICC 自动处理</td></tr>
+          </tbody>
+        </table>
+        <p>笔记作者给出的示例滑块值（Master Gain −0.333、Master Shift −0.493、R Gain 0.183、R Shift −0.121、G Gain 0.000、G Shift 0.016、B Gain −0.083、B Shift −0.372）只是其某一帧的示例，不应写死为默认值；本软件默认自动对齐，再用手动增益/偏移微调。</p>
+      </section>
+
+      <section class="help-section">
+        <h3>五、对齐判据与操作要点</h3>
+        <ul class="help-list">
+          <li><b>片基必须露出</b>：评论区“模拟现象”指出第三步“不要将片基露出”不妥，片基是 Dmin 的参照，三通道 95 应落在片基处；作者回复“收到”，正文修正 5 也采纳。本软件的“吸取片基”即在未曝光片基上取样，成片阶段再裁掉边缘。</li>
+          <li><b>波形图绝对锚点</b>：黑点 95/1023、90% 白 685/1023；18% 中灰约 470/1023。高于 685 是比白更亮的高光，低于 95 是比片基更黑。</li>
+          <li><b>三通道曲线相对对齐</b>：作者在评论区回答“如何才算对齐”——三条曲线两头很容易找齐，可以根据末端曲率趋势判断，这也是他把曲线窗口开得很大的原因。本软件的“绝对密度响应曲线”把三通道画在同一密度横轴上，便于看首尾和斜率；诊断栏给出末端响应斜率。</li>
+          <li><b>B 层最陡、信噪比最差</b>：NamiColor README 建议必要时让 B Blackpoint 略低于 R/G；本软件提供三通道独立黑位偏移（码值，−32…+32）。</li>
+          <li><b>先对齐后锚定</b>：与笔记一致，可先取消“贴合 Cineon 片基”，用曲线视图和滑块把三通道首尾对齐，再勾选锚定到 95–685。</li>
+          <li><b>先密度、后风格</b>：个性化调色放在去色罩之后；作者建议电影卷（如 5207）可适当加一点饱和度，但不要混进密度对齐节点。</li>
+        </ul>
+      </section>
+
+      <section class="help-section">
+        <h3>六、输入边界：什么能用、什么不能</h3>
+        <ul class="help-list">
+          <li><b>可以</b>：3F 线性 14-bit 原片；相机翻拍 RAW 转出的 scene-linear 16-bit TIFF；扫描仪直出的线性 TIFF；FlexColor 导出的 16-bit TIFF。</li>
+          <li><b>不可以</b>：扫描后的 JPG（作者明确回复“很遗憾，是不行的”）；8-bit TIFF/JPG（位深不足，色罩与暗部信息已被压缩）；Lightroom / ACR 导出的 TIFF（不是 scene-linear，已有 tone curve 和色彩处理）；LOG 灰片视频（该流程专用于胶片翻拍去色罩）。</li>
+          <li><b>3F / FFF</b>：NamiColor 在 Resolve 工作流中不能直接改后缀，需先在 FlexColor 中导出 16-bit TIFF，否则仍在 Flextight 原始色域而非正式色彩空间。本软件可直接解码 3F 的线性 14-bit 原片进入密度引擎，也支持外部导出的 16-bit TIFF；若把 3F 交给其他软件，请先导出 TIFF。</li>
+          <li><b>输入色域</b>：笔记中 MakeTiff 的 profile 设为 Adobe RGB (1998)；NamiColor 支持 Adobe RGB / ProPhoto 并转到 Rec.2020。本软件对 TIFF 默认 Adobe RGB，3F 默认“不转换”（直接使用线性原片）；若来源是 ProPhoto / Rec.2020 / Rec.709 可在面板选择。</li>
+          <li><b>裁剪与底片方向</b>：保留片基用于取样；桶形/翻转/除尘仍建议在后期处理，本软件只做密度显影与输出，不做自动除尘。</li>
+        </ul>
+      </section>
+
+      <section class="help-section">
+        <h3>七、输出色彩管理与“导出发灰”</h3>
+        <ul class="help-list">
+          <li><b>sRGB / Rec.709</b>：本软件完整执行 Cineon → 线性 → 显示 OETF；sRGB 导出会嵌入 sRGB ICC。评论区有人把最后节点设为 sRGB 仍发灰，作者建议参考另一篇说明或加节点转 sRGB——本质上都是要补全最后一步显示转换；本软件在预览和导出时都会执行，避免这条坑。</li>
+          <li><b>ARRI LogC3 / Cineon 10-bit</b>：这是中间片，画面看起来平/灰是正常的；导出不嵌入显示 ICC，需在 Resolve、Premiere 或其他后期软件中套用配套的还原 LUT / 色彩空间转换（如 ARRI LogC3 → Rec.709、Cineon → ARRI 流程）。</li>
+          <li><b>个性化调整</b>：曝光（EV）、对比度、饱和度、色温、色调都在密度对齐之后、输出编码之前生效；可对应原笔记“节点 2/3”的个性化调整。</li>
+          <li><b>16-bit 输出</b>：TIFF 16-bit 适合继续调色或归档；8-bit 适合快速预览和分享。灰度/线稿模式沿用原软件的输出模式。</li>
+        </ul>
+      </section>
+
+      <section class="help-section">
+        <h3>八、与 NLP 等一键方案的对比及适用策略</h3>
+        <ul class="help-list">
+          <li>作者在评论区说：相对于本方法，NLP “唯一的优点就是能一键”；另有用户说 NLP 适合批量处理。</li>
+          <li>评论者“亲爱的识字卡”的经验：NLP 相当于直出 + 调色，观感好但宽容度较低；手动方法更接近 RAW、适合继续调色；处理乐凯等难校色片时 NLP 较弱，还需要手动。</li>
+          <li>作者回复：NLP “也能处理出好照片，但是统一性比较差”，并说自己分享的胶片照片全是这套流程出来的，部分只做了些许影调和色温矫正。</li>
+          <li>因此本软件定位是<b>可复用、宽容度更高的手动/半自动胶片 IDT</b>，而不是一键滤镜：自动对齐负责效率，手动 Gain/Shift、片基/白场取样和同卷设置负责难片和批量统一。</li>
+        </ul>
+      </section>
+
+      <section class="help-section">
+        <h3>九、评论区里的工程坑与边界</h3>
+        <ul class="help-list">
+          <li><b>NamiColor 版本</b>：有用户下载到 <code>NamiColor_dev.c</code> 源码并改名成 <code>.dctl</code> 报错；作者提示搜索 “namicolor release” 下载发布版，DCTL 都放 DaVinci 的 LUT 文件夹，Windows / macOS 通用。本软件不需要安装 DCTL；这是使用外部 Resolve 工作流时的注意事项。</li>
+          <li><b>DaVinci 分辨率</b>：自定义 6000×4000 时间线会自动跳回 4K，作者认为可能是版本限制。本软件是本地原生处理，不受 Resolve 时间线分辨率限制，但大图全尺寸导出仍受本机内存与耗时影响。</li>
+          <li><b>macOS 版 FlexColor</b>：作者未在 macOS 26 装过 Mac 版 FlexColor，无法确认；本软件当前提供 Windows 本地安装包，未提供 macOS 构建。</li>
+          <li><b>BMP / 练习素材</b>：评论区有人询问 BMP 格式与翻拍 RAW 练习素材，作者未给出可用答复；本软件不接受 BMP，也不把未证实的格式当成支持范围。</li>
+          <li><b>作者置顶评论</b>：贴有“去色罩新流程视频”短链 <code>http://xhslink.com/o/25WtmB0bpd3</code> 与 5207 样片；本说明以正文、8 张配图和 104 条评论文字为依据，未把未观看视频中的细节算作依据。</li>
+        </ul>
+      </section>
+
+      <section class="help-section">
+        <h3>十、参数速查</h3>
+        <table class="help-table">
+          <thead><tr><th>参数</th><th>作用</th><th>建议</th></tr></thead>
+          <tbody>
+            <tr><td>片基吸管 RawBase</td><td>取三通道 Dmin，锚定到 95</td><td>必须点未曝光片基；片基要露出</td></tr>
+            <tr><td>白场吸管 RawWhite</td><td>取三通道 Dmax，锚定到 685</td><td>点 90% 漫射白/高光参考，不要点高光溢出死白</td></tr>
+            <tr><td>主增益 / 主偏移</td><td>整体调整三通道密度斜率/偏移</td><td>自动对齐后通常接近 0，只在整体反差/密度偏高偏低时动</td></tr>
+            <tr><td>R/G/B 增益 / 偏移</td><td>逐通道对齐曲线首尾与末端斜率</td><td>配合曲线与波形图微调；B 层最陡、最易噪声</td></tr>
+            <tr><td>黑位偏移（码值）</td><td>在 10-bit 输出上加减小偏移</td><td>B 层必要时可略低；范围 −32…+32</td></tr>
+            <tr><td>输入增益</td><td>线性域曝光缩放</td><td>默认 1.00；输入过暗或过亮时先调它</td></tr>
+            <tr><td>贴合 Cineon 片基</td><td>开启时 95–685，关闭时 0–1023</td><td>按笔记流程：对齐时关闭，对齐后勾选</td></tr>
+            <tr><td>输出空间</td><td>决定成片或中间片</td><td>直接看出片选 sRGB；继续调色/套 LUT 选 ARRI LogC3 或 Cineon10</td></tr>
+            <tr><td>同卷设置</td><td>保存当前全部密度参数</td><td>同一胶卷、光线、冲洗、曝光条件复用</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="help-section">
+        <h3>十一、参考来源与洁净室说明</h3>
+        <ul class="help-list help-sources">
+          <li>目标笔记：Mo0OLi《很多朋友对去色罩还是很头疼》，小红书，2025-06-24 发布，2025-09-03 最后更新，页面显示 579 赞 / 754 收藏 / 104 条评论。<br><span class="help-url">https://www.xiaohongshu.com/explore/685add080000000013011cd2</span></li>
+          <li>正文引用的 Cineon 科普：HaoskyHuang（黄昊 Haosky）《浅谈柯达 Cineon》，知乎。<br><span class="help-url">https://zhuanlan.zhihu.com/p/1903230239481533918</span></li>
+          <li>NamiColor（Wavechaser/NamiColor，GPL-3.0）README 与公开源码注释，用于核对密度域对齐流程与公式边界。<br><span class="help-url">https://github.com/Wavechaser/NamiColor</span><br><span class="help-url">https://github.com/Wavechaser/NamiColor/blob/main/NamiColor_dev/NamiColor_dev.c</span></li>
+          <li>作者置顶评论中的新流程视频短链：<span class="help-url">http://xhslink.com/o/25WtmB0bpd3</span>；评论区提到的导出发灰参考笔记短链：<span class="help-url">http://xhslink.com/m/3IX6ICqagBE</span>。</li>
+          <li><b>洁净室声明</b>：本软件为独立重写（clean-room rewrite），密度引擎为按公开数学公式独立实现，未复制 NamiColor 或其他 GPL 项目的源码，也不包含任何 Hasselblad / Imacon 二进制、ICC、字体或固件。NamiColor 源码仅作公开资料研究，其 GPL-3.0 许可不适用于本项目的独立实现。</li>
+        </ul>
+      </section>
+      <div class="dialog-buttons">
+        <button type="button" class="btn primary" data-close="modal-density-help">关闭</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="drop-overlay hidden" id="drop-overlay" aria-hidden="true">
+  <div class="drop-overlay-card">
+    <svg class="ico" width="42" height="42"><use href="#i-folder"/></svg>
+    <div class="drop-overlay-title">松开鼠标，导入照片</div>
+    <div class="drop-overlay-sub">支持一次拖入多张 3F / 16-bit TIFF 或整个文件夹；上传副本会保存到工作区 out/imports</div>
+  </div>
+</div>
+
+<div class="toast-root" id="toast-root" aria-live="polite"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

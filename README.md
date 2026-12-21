@@ -1,0 +1,412 @@
+# FlexColor Reborn
+
+[![Release](https://img.shields.io/github/v/release/zhoumengyang17/FlexColor-Reborn?color=brightgreen)](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest)
+[![Tests](https://img.shields.io/badge/tests-83%20tests-brightgreen)](tests/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
+
+**简体中文** | [English](README.en.md)
+
+**洁净室重写的 FlexColor 4.8.x** —— 3F（`.fff`）显影工作台、14-bit 显影管线、Cineon 密度域去色罩（3F / 16-bit 线性 TIFF）与 Flextight 848 模拟扫描器。
+
+纯 Python（≥3.11）+ numpy + Pillow，后端只用标准库 `ThreadingHTTPServer`，前端是无框架、无 CDN 的本地单页工作台（简体中文 / 沿用原版 FlexColor 桌面布局与经典 Windows 7 老电脑外观，现代功能用法，v1.4.2）。**不包含、不链接、不分发任何 Hasselblad / Imacon 的二进制代码、固件、ICC 或安装器。**
+
+Windows 用户可从 [Releases](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest) 下载 **`FlexColor_Reborn_Setup_v1.4.2.exe`** 安装本地桌面版：安装向导会释放自带 Python 运行时的桌面应用，创建桌面 / 开始菜单快捷方式，并注册「应用和功能」卸载入口，目标机器**无需预装 Python**。
+
+> **公开版本号映射**：Release 标签沿用哈苏 FlexColor 4.8.9.1 版本线并追加一位，为 **`v4.8.9.1.1`**；应用内部构建与界面版本号为 **`1.4.2`**。
+
+![FlexColor Reborn 工作台](assets/screenshots/01_workbench.png)
+
+> 上图：v1.4.2 经典外观工作台打开内置示例 `examples/demo_848.fff`。视觉沿用原版 FlexColor 4.8 / Windows 7 老电脑风格——Aero 蓝标题栏与七项菜单、浅灰参数栏、白色凹陷输入框、凸起按钮、蓝滑块、中央黑色预览画布（虚线裁切框）、右侧白底直方图与工具窗；现代化只用于使用逻辑：顶部命令栏 + 底部胶片图库，支持多选/文件夹导入、上一张/下一张、全部自动校正、批量导出与 Q98 4:4:4 高质量 JPEG。v1.4.2 在保持经典控件造型不变的前提下新增浅色（经典）/ 深色 / 自适应（跟随系统）三种外观。全部图标为本项目自绘 SVG，未使用原版位图或图标文件。
+
+---
+
+## 它是什么
+
+原始 FlexColor 4.8.9.1 是三层嵌套的老式 Windows 安装包（WinZip SFX → InstallShield 引导器 → OLE2/CAB）。本项目以公开逆向笔记（[narrowstacks/flexdrum](https://github.com/narrowstacks/flexdrum) 的 `docs/re`）和对安装包只读静态分析得到的行为说明为**规格来源**，用全新的代码重新实现了它最核心的工作流：
+
+- 读出并写出与 FlexColor 4.8 兼容的 **3F 扫描文件容器**；
+- 按公开的逐行处理顺序重建 **14-bit 显影管线**；
+- 模拟 **Flextight 848** 从 INQUIRY 到写出 3F 的整条扫描流程；
+- 提供一个**可直接使用的本地 Web 工作台**和一个覆盖全部能力的 **CLI**。
+
+## 功能亮点
+
+- **现代图库工作流（v1.4.0 新增，v1.4.1 保留）**：
+  - **导入入口清晰**：顶部命令栏固定「导入照片」「导入文件夹」「更多导入方式…」；点击原生系统对话框可一次多选（Windows `GetOpenFileNameW` + `OFN_ALLOWMULTISELECT` / `SHBrowseForFolderW`），也支持整个文件夹递归导入、多文件拖放、上传到工作区；旧版隐藏的路径输入保留在「按路径导入（高级）」。**v1.4.2 修复**：原生文件 / 文件夹对话框设置主窗口 `hwndOwner`，弹出后自动置顶并激活，同时改为 `WS_EX_TOOLWINDOW`（移除 `WS_EX_APPWINDOW`）——不再被主窗口压在下面需要再点一次，也不在任务栏出现第二个程序图标。
+  - **胶片图库与独立设置**：底部胶片条显示 3F / TIFF 徽标、缩略图、尺寸、已调整标记；图库持久化在 `out/library/library.json`（缩略图 `out/library/thumbs/`），重启自动恢复上次活动照片与每张照片各自的调整；支持键盘 ←/→ 切换、从图库移除（不删源文件）、清空（二次确认，不删源文件）。
+  - **批量自动校正**：顶部「全部自动校正」对图库全部照片逐张执行——启用密度域时走去色罩自动对齐，否则走 0.5%–99.5% 自动色阶；逐张更新缩略图，失败照片单独列出，原活动照片保持不变。
+  - **批量导出**：独立弹窗选择 JPEG / TIFF / PNG、位深（16-bit 仅 TIFF）、JPEG 质量 Q1–100、输出文件夹；逐张按各自设置显影导出到同一目录（重名自动加 `_2`、`_3`，绝不覆盖，源文件只读），底部/对话框内实时进度，结束后逐张列出格式·尺寸·质量·采样·体积，并可一键「打开输出文件夹」。
+  - **JPEG 默认质量升级**：默认 `Q98 + 4:4:4 无色度抽样 + 保持原分辨率 + sRGB ICC`（旧版默认 Q92 + 4:2:2 平均仅约 2 MB）；质量 ≥95 用 4:4:4、≥90 用 4:2:2、其余 4:2:0，导出结果与界面均显示 `subsampling` 与质量。37 张 3000 万像素级 16-bit TIFF 实测输出平均 **6.96 MB**（3.32–9.69 MB）。
+- **三种外观主题（v1.4.2 新增）**：保持原版 FlexColor / Windows 7 老电脑布局与控件造型不变，新增 **浅色（经典）/ 深色 / 自适应（跟随系统）** 三种皮肤；从「查看」菜单末尾的「外观主题」三项或菜单栏右侧主题按钮循环切换，立即生效、写入 `out/library/library.json` 与 `localStorage` 跨会话持久化；「自适应」读取 Windows `AppsUseLightTheme`（`HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`），系统切换、窗口重新聚焦或每 20 秒自动核对；深色仅替换经典皮肤的配色变量与画布底色，不改变任何布局或控件造型。
+- **3F 容器**：大端 TIFF 结构；原始扫描以 gamma-2.0 14-bit 左移 2 位存储；IFD0 20 项标签；IFD1 8-bit 校正预览；IFD2 16-bit 未校正预览；`0xC51A` v3 缩略图；`0xB4C7` SourceInfo；`0xC519` XML 设置（预留 400000 B）与 `0xB4C5` 二进制设置（预留 200000 B）双写；读取端兼容 XML / 二进制 / 旧版 `0xB4C0` 设置与大小端、多 strip。**v1.3.0 修复**：兼容 Photoshop 等重存的单 IFD RGB16 3F（缺失私有设置/预览时按默认正片设置打开并提示）、拒绝相机 `.3fr` 并解释原因；经典 3F 读取直接 `sample >> 2` 进入 gamma-2 工作域，不再二次平方解码；打开大 3F 时只取轻量预览（IFD2 / IFD0 mmap 抽样），全分辨率 raw 仅在导出/另存 3F 时懒加载（实测 1.24 GB 原生 X5 3F 打开约 0.16 s、714 MB 重存 3F 约 0.21 s）。
+- **14-bit 显影管线**（0..16383 工作域，v1.3.0 按逆向原式重写）：严格按 `LUT_c(x)=A_c(HS_c(GammaNeg_c(x)))` 顺序；Gamma、负片曲线（相切抛物线）、7 通道点曲线（分段线性 / Bernstein Bezier）、Contrast / Brightness（`c=2*Contrast/50` 原式）、中性灰点曲线（`CSinglePointCurve`）、Shadow / Highlight / DotColor 色阶、`ColorCorr` 六色区域权重 + 6×6 选择性色彩、Saturation、Lightness（原式点曲线 + `333/333/333` 亮度权重）、Mirror、USM（原式高斯核 `exp(-(x/sigma)^2)` + `CalcAmountTab` / `NoiseTab` + CCIR601 亮度，分块带 halo）、`RGBToGray=0.2125/0.7154/0.0721`、位深打包 / 灰度输出。真实 Flextight X5 3F 原片显影与文件内 IFD1 对比，`with_usm=True` 时平均差异 0.00785 灰阶、p95=0。
+- **Cineon 密度域去色罩（v1.2.0 新增）**：
+  - 输入支持 3F 线性 14-bit 原片与未压缩 16-bit RGB/RGBA 线性 TIFF（拒绝 8-bit、压缩 TIFF、PlanarConfig=2 与非 RGB；BigTIFF 不支持）；TIFF 默认输入色域 Adobe RGB (1998)，3F 默认直通。
+  - 按 \(D=-\log_{10}(T)\) 逐通道转密度；片基/白场吸管、0.5%/99.5% 百分位自动对齐；逐通道 Gain / Shift / Blackpoint；`FitToCineonBase` 开启时锚定 95（片基）–685（白场），关闭时 0–1023；支持输入色域矩阵（direct / AdobeRGB / ProPhoto / Rec.709 / Rec.2020）与输入增益。
+  - 输出 sRGB / Rec.709 / ARRI LogC3 (EI 800) / Cineon 10-bit；sRGB 导出嵌 sRGB ICC 并完成显示 OETF，避免“导出发灰”；Log/Cineon 作为中间片导出并给出提示；真实输出后接 Exposure / Contrast / Saturation / Temperature / Tint 个性化调整。
+  - 界面提供 Cineon 波形、三通道绝对密度响应曲线、片基/白场诊断、末端斜率与区间外统计、同卷设置保存/套用/删除（`out/density_rolls.json`），以及可写回 3F 的 `DensityCorrection` 字段。
+  - 新增预设「彩色负片 · Cineon 去色罩」（内置预设共 7 个）；右侧工具窗扩展到六个标签（新增「去色罩」）。
+  - 内置《去色罩原理与依据》完整帮助（帮助菜单 / 去色罩面板 / 关于对话框均可打开），底层文档见 [docs/DENSITY_PRINCIPLES.md](docs/DENSITY_PRINCIPLES.md)。
+- **Flextight 848 协议模型**：CDB 构造与解码（READ(10)、SET WINDOW 68 B、STOP/REBOOT、INQUIRY、Mainboard 页等）、Sense 数据解析、848 固件四件套校验（OSCode R185 / P3Main v10 / P3CCD v3 / OSLoader）与 Xilinx 头解析、固件下载分块计划（只生成计划，不执行）。
+- **片夹光学码**：33 格 × 0.08 cm 的 15-bit 光学码编码 / 解码、暗/亮/校验错误分类、别名解析，以及 20+ 种标准片夹 / 画幅表。
+- **模拟扫描**：`demo`（演示照片）/ `procedural`（薄暮）/ `chart`（色卡）或任意图片；按所选画幅与 dpi 计算像素尺寸与 take，生成带真实噪点、暗场/白场校准、行间隙交错与 RGB 对齐的线性 14-bit 场景，写出完整 3F 并带 9 步扫描日志。
+- **本地 Web 工作台（v1.4.2：原版 FlexColor / Windows 7 经典外观 + 现代工作流 + 三态外观主题）**：沿用原版 FlexColor 桌面布局骨架与操作分区——Aero 风格标题栏、可展开的「文件 / 编辑 / 图像 / 查看 / 维护保养 / 窗口 / 帮助」菜单栏、左侧参数栏（预设 / 画夹 / 模式 / 校正快捷图标 / 尺寸 / 查看）、中央预览画布（适应 / 100% / ± 缩放、裁切虚线开关、可拖动的原片 / 成片分屏）、右侧六个属性标签页（直方图 / 曲线 / 色彩 / 去色罩 / 细节 / 输出）；v1.4.1 按用户澄清把 UI 视觉回退并统一为老电脑经典风格（浅灰 `#f0f0f0` 面板、白色凹陷输入框、经典凸起按钮、蓝滑块、宋体/Tahoma 12 px、Aero 蓝标题栏弹窗），现代工作流入口全部保留并改用同一套经典控件皮肤：顶部命令栏（导入照片 / 导入文件夹 / 更多 / 上一张·下一张 / 当前文件与尺寸·图库位置 / 全部自动校正 / 批量导出 / 导出）、画布下方胶片图库（经典选中框缩略图、3F/TIFF 徽标、已调整标记、Win7 绿色进度条、添加照片 / 批量导出 / 清空）、无照片时的空状态引导、白底经典四联直方图与白底浅网格曲线、经典去色罩仪表盘；导入弹窗（一次性多选、导入文件夹、上传到工作区、拖放提示、按路径导入高级项、内置示例与最近打开）、批量导出弹窗（格式/位深/质量/目录/实时进度/逐张结果/打开输出文件夹）与二次确认弹窗均为经典 Win7 对话框样式。**v1.3.0 起的导入兼容继续保留**：3F 兼容 Photoshop 重存单 IFD 与原生多 IFD，原生文件选择框、流式上传 `out/imports` 与拖放导入；修复导出提示 `bitsTxt` 未定义等历史 JS 异常。**v1.4.0 交互细节**：键盘 ←/→ 切换照片、`Esc` 关闭弹窗、`Ctrl+O` 打开导入弹窗、拖动整文件夹进窗口自动递归上传导入。**v1.4.2 外观**：在经典皮肤内增加浅色（经典，默认）/ 深色 / 自适应（读取 Windows 系统主题）三种外观，菜单栏右侧主题按钮与「查看 → 外观主题」切换并持久化。
+- **CLI**：`serve` / `info` / `develop` / `make3f` / `scan` / `firmware` / `holders` / `presets` / `doctor`。
+
+## Windows 本地安装版（推荐）
+
+**安装包（GitHub Release）：[`FlexColor_Reborn_Setup_v1.4.2.exe`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_Setup_v1.4.2.exe)**（51,916,800 字节，SHA-256 `c979d9346510b867350fbd89790cdc2be24cfc8b520fe0673d76629244af5fa3`，内嵌完整自包含运行时与应用载荷）。
+
+![FlexColor Reborn 安装向导](assets/screenshots/10_installer_welcome.png)
+
+### 安装与使用
+
+1. 双击 `FlexColor_Reborn_Setup_v1.4.2.exe` 启动向导（简体中文，经典 Windows 安装界面）。
+2. 选择安装位置、快捷方式与是否安装后启动。默认安装到当前用户目录 `%LOCALAPPDATA%\Programs\FlexColor Reborn`，**无需管理员权限，也无需预装 Python**；应用文件约 92 MB，首次启动约占用数秒准备示例文件。
+3. 点击「安装(I)」，完成后点击「完成(F)」即可启动。程序以 Edge / Chrome 的独立应用窗口（`--app` 模式）打开经典 FlexColor 风格工作台，使用独立浏览器配置目录，不干扰日常浏览器；**关闭窗口即停止本地服务**，再次从快捷方式启动即可。
+4. **导入照片（v1.4.0 起）**：点击顶部命令栏蓝色「导入照片」按钮一次选择多张 `.fff / .3f / .tif / .tiff`，或点「导入文件夹」选中整个文件夹递归导入；也可以直接把多张照片或文件夹拖进窗口任意位置。导入后照片进入底部胶片图库并自动打开第一张，重启后图库与每张照片的调整自动恢复。旧的「按路径导入（高级）」、内置示例与最近打开仍保留在「更多导入方式…」弹窗中。
+5. 应用运行时数据（示例、导出、图库索引与缩略图、日志、浏览器配置）保存在 `%LOCALAPPDATA%\FlexColor Reborn`，不写入程序目录；安装包本身不附带 848 固件目录，`doctor` / 固件校验会按源码版相同规则查找用户指定的固件目录。
+
+安装后的目录结构：
+
+```text
+%LOCALAPPDATA%\Programs\FlexColor Reborn\
+├─ app\FlexColorReborn.exe        桌面启动器（PyInstaller onedir，自带 Python 运行时）
+├─ app\_internal\                 运行时、Web 资源与种子示例
+├─ Uninstall.exe                  卸载程序
+├─ install.log                    安装记录
+├─ README.md / CHANGELOG.md / docs\
+└─ assets\
+```
+
+安装向导与卸载界面：
+
+| 安装完成 | 卸载确认 |
+| --- | --- |
+| ![安装完成](assets/screenshots/11_installer_finish.png) | ![卸载确认](assets/screenshots/12_uninstaller.png) |
+
+### 卸载
+
+任选其一：
+
+- 开始菜单 → `FlexColor Reborn` → `卸载 FlexColor Reborn`；
+- Windows「设置 → 应用 → 已安装的应用」搜索 `FlexColor Reborn` 卸载；
+- 运行安装目录下的 `Uninstall.exe`。
+
+卸载会关闭正在运行的应用（含本程序启动的独立 Edge 窗口），删除程序文件、桌面与开始菜单快捷方式，并移除 `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\FlexColorReborn` 注册项。默认**保留** `%LOCALAPPDATA%\FlexColor Reborn` 下的示例、输出与浏览器配置；勾选「同时删除用户数据与导出文件」或在静默卸载时加 `/PURGE` 才会一并删除。
+
+### 静默安装 / 卸载参数
+
+```powershell
+# 安装到指定目录，不创建桌面 / 开始菜单快捷方式，不自动启动
+FlexColor_Reborn_Setup_v1.4.2.exe /S /DIR="D:\Apps\FlexColor Reborn" /NODESKTOP /NOSTARTMENU /NOLAUNCH
+
+# 静默卸载（保留用户数据） / 同时删除用户数据
+Uninstall.exe /S
+Uninstall.exe /S /PURGE
+```
+
+其他安装参数：`/LAUNCH`（静默安装后启动；默认静默不启动）。安装向导为自包含 .NET Framework 4.x WinForms 程序（Windows 10/11 自带），不需要单独安装 .NET 运行时。
+
+> **关于 SmartScreen**：安装包与桌面可执行文件均为本地构建，未使用商业代码签名证书。首次运行时 Windows 可能提示「已保护你的电脑」，请点击「更多信息 → 仍要运行」。这与原版老式安装包未签名的情况类似；如需分发给他人的正式签版，可自行用代码签名证书签名。
+
+### 便携版（免安装）
+
+除安装包外，Release 还提供两种绿色便携形式（启动后在 exe 同目录下创建 `FlexColor_Reborn_Data` 保存示例、导出与日志，不写注册表）：
+
+- **单文件版**：[`FlexColor_Reborn_Portable_v1.4.2.exe`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_Portable_v1.4.2.exe)（51,784,687 字节，SHA-256 `708e829f7da70ec75ec2db044546d20e9edb7cf781f7204256a6426f6430c38b`），复制到任意目录双击即可运行；每次启动会先解压到系统临时目录，首次启动稍慢。
+- **文件夹版 / ZIP**：[`FlexColor_Reborn_Portable_v1.4.2.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_Portable_v1.4.2.zip)（51,688,495 字节，SHA-256 `e82a8d53c21a2889ce53480d6357d9d7ee5920095237829744251ecdf7d6c1ee`），解压后直接运行 `FlexColorReborn.exe`。
+- **源码包**：[`FlexColor-Reborn-v4.8.9.1.1-Source.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor-Reborn-v4.8.9.1.1-Source.zip)（由 git 跟踪文件打包；SHA-256 见 `SHA256SUMS.txt`）。
+
+便携版与安装版共用同一份运行时源码与内置示例；同一时刻只允许一个同类型实例运行（便携版使用独立于安装版的单实例互斥量）。自动化测试若需与正在运行的旧便携版并存，可为进程设置环境变量 `FCR_MUTEX_SUFFIX`（仅字母数字、`-`、`_`）来隔离互斥量命名空间；普通使用无需设置。
+
+### v1.4.2 发布记录
+
+| 产物 | 大小（字节） | SHA-256 |
+| --- | ---: | --- |
+| `FlexColor_Reborn_Setup_v1.4.2.exe` | 51,916,800 | `c979d9346510b867350fbd89790cdc2be24cfc8b520fe0673d76629244af5fa3` |
+| `FlexColor_Reborn_Portable_v1.4.2.exe` | 51,784,687 | `708e829f7da70ec75ec2db044546d20e9edb7cf781f7204256a6426f6430c38b` |
+| `FlexColor_Reborn_Portable_v1.4.2.zip` | 51,688,495 | `e82a8d53c21a2889ce53480d6357d9d7ee5920095237829744251ecdf7d6c1ee` |
+| `FlexColor-Reborn-v4.8.9.1.1-Source.zip` | 见 Release 资产表 | 见 `SHA256SUMS.txt` |
+
+上述文件与 README、LICENSE、THIRD-PARTY-NOTICES.md、requirements.txt 一并发布于 [v4.8.9.1.1 Release](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/tag/v4.8.9.1.1)，完整校验和见 [SHA256SUMS.txt](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/SHA256SUMS.txt)。v1.4.2 在经典皮肤上增加深色 / 自适应主题，并修复原生导入对话框层级与重复任务栏图标，完整变更见 `CHANGELOG.md`。
+
+验证记录（2026-12-21，v1.4.2 最终产物）：全量单元测试 **83 / 83 通过**（新增三态主题 API / 非法模式拒绝 / 重启持久化测试，经典主题静态契约与深色变量/主题入口契约同步）；真实浏览器界面冒烟 **63 / 63 通过**（**18 张**界面截图，新增深色工作台、深色查看菜单、深色导入弹窗，并覆盖经典浅色默认、三态循环切换、深色计算样式与画布底色、自适应解析、菜单切回浅色、版本 `v1.4.2`、无未捕获 JS 异常）；E2E 安装/卸载/便携版验收 静默安装 rc=0、注册表 DisplayName=`FlexColor Reborn 1.4.2` / DisplayVersion=`1.4.2`；真实 Edge `--app` 主窗口（`FlexColor Reborn · 3F 显影工作台`）下原生多选文件对话框（`导入照片（可多选）`）与文件夹对话框（`浏览文件夹`）均验证：`GW_OWNER` 为主窗口、扩展样式 `0x10181`（`WS_EX_TOOLWINDOW=True`、`WS_EX_APPWINDOW=False`）、临时置顶后恢复非置顶且保持前台、窗口可见，取消返回 `cancelled:true`；三态主题 API 验证 `light/dark/auto` 切换、非法 `blue` 返回 400、`library.json` 持久化与重启恢复 `theme=dark`、恢复浅色；清空演示图库后文件夹导入 2 张 16-bit TIFF 2/2 → 批量自动校正 2/2（157.9 ms）→ 批量导出 JPEG Q98 2/2（141.5 ms，`4:4:4` sampling=0、588 B sRGB ICC、尺寸与源一致）→ 重启后图库 2 项/活动照片/`edited`/主题 `dark` 恢复；静默卸载 rc=0，目录与 HKCU 卸载注册项清理干净；单文件便携版 `v1.4.2` 自测示例预览 1400×1050、主题持久化 API 通过；37 张 16-bit TIFF 现代工作流验证（v1.4.0 执行，显影/批处理/导出内核在 v1.4.1–v1.4.2 未改动）：文件夹一次导入 37/37、批量自动校正 37/37、批量导出 JPEG Q98 4:4:4 共 37/37（平均 6.96 MB），技术核验 37/37 OK，验证记录未随仓库分发。详细变更与修复见 [CHANGELOG.md](CHANGELOG.md)。
+
+### 自行构建安装包
+
+```powershell
+# 1) 准备 PyInstaller 构建环境（已有 .build\venv 可跳过）
+python -m venv .build\venv
+.\.build\venv\Scripts\python.exe -m pip install pyinstaller
+
+# 2) 重新打 PyInstaller onedir，再编译卸载器与安装向导，输出 dist\FlexColor_Reborn_Setup_v1.4.2.exe
+python tools\build_windows_installer.py --build-pyi
+
+# 仅重编安装器（复用已有 .build\pyi_dist\FlexColorReborn）
+python tools\build_windows_installer.py
+```
+
+构建脚本使用系统自带的 `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe` 编译 `tools\installer\Setup.cs` 与 `Uninstall.cs`，把 PyInstaller onedir 结果、卸载器与文档压缩进 `payload.zip` 后作为资源嵌入安装向导。图标（`assets\flexcolor_reborn.ico`、`assets\icon_256.png`、`fcr\web\favicon.ico`）由 `tools\make_icon.py` 自绘生成，未使用任何原版图标资源。
+
+## 快速开始（源码 / 开发）
+
+环境：Windows / macOS / Linux，Python ≥ 3.11，依赖只有 `numpy>=1.26` 与 `Pillow>=10`（本项目在 Windows 11 · Python 3.13.16 · numpy 2.5.5 · Pillow 13.0.0 上实测）。
+
+```powershell
+# 1. 克隆并进入项目目录
+git clone https://github.com/zhoumengyang17/FlexColor-Reborn.git
+cd FlexColor-Reborn
+
+# 2. 安装依赖（若环境里还没有）
+python -m pip install numpy Pillow
+
+# 3. 启动工作台（自动打开浏览器 http://127.0.0.1:8765）
+python -m fcr serve
+```
+
+Windows 下也可以直接双击 **`run_flexcolor.cmd`**（默认端口 8765，可用环境变量 `FCR_PORT` 改端口）。
+
+也可以把项目装成命令行工具（得到 `fcr` 命令）：
+
+```powershell
+python -m pip install -e .
+fcr serve
+```
+
+首次启动时若 `examples/demo_848.fff` 不存在，会自动由 `assets/demo_scene.jpg` 模拟扫描生成（约 2 秒，24.97 MB）。
+
+## 界面速览
+
+所有界面均为简体中文。v1.4.2 沿用原版 Hasselblad FlexColor 4.8.x 的桌面布局骨架与 Windows 7 老电脑外观（Aero 标题栏 + 七项菜单、浅灰左参数栏、中央黑色画布、右侧白底直方图与工具窗、经典凸起按钮和蓝滑块）；只把使用逻辑现代化：顶部命令栏固定导入/切换/批处理入口，底部胶片图库常驻；并新增浅色（经典）/ 深色 / 自适应（跟随系统）三种外观。
+
+v1.4.2 主工作台：经典 FlexColor / Win7 外观，顶部命令栏（导入照片 / 导入文件夹 / 更多、上一张/下一张、当前文件与图库位置、全部自动校正、批量导出、导出），底部胶片图库显示经典选中框缩略图、3F/TIFF 徽标与已调整标记。
+
+![经典主工作台](assets/screenshots/01_workbench.png)
+
+导入照片弹窗（v1.4.2 经典对话框样式）：主按钮「浏览并导入照片…（可多选）」、次行「导入文件夹… / 上传到工作区…」，并提示可直接把多张照片或整个文件夹拖进窗口；按路径导入收进「高级」折叠项，保留内置示例与最近打开。
+
+![打开对话框](assets/screenshots/15_open_dialog.png)
+
+胶片图库（v1.4.2）：导入 / 扫描后的照片进入底部图库，可点击缩略图或 ←/→ 切换，每张照片保持独立调整；右上角随时添加照片、批量导出或清空图库（不删源文件）。
+
+![胶片图库](assets/screenshots/16_library.png)
+
+批量导出弹窗（v1.4.2 经典对话框样式）：一次导出图库全部照片；JPEG 默认 **Q98 · 4:4:4 无色度抽样**（16-bit 仅 TIFF 可选），可指定输出文件夹；重名自动加序号、不覆盖已有文件、源照片只读。
+
+![批量导出弹窗](assets/screenshots/17_batch_export_modal.png)
+
+批量导出结果：逐张列出格式、尺寸、质量、采样与实际体积，并提供「打开输出文件夹」入口。
+
+![批量导出结果](assets/screenshots/18_batch_export_result.png)
+
+切换预设「正片 · 胶片感」：左栏预设、右栏四个白底直方图、8-bit 数值框与成片同步更新（按通道经典着色绘制）。
+
+![预设切换](assets/screenshots/02_preset_filmlook.png)
+
+「渐变曲线」工具窗：白底浅网格、通道切换（RGB / 红 / 绿 / 蓝）与可拖拽控制点。
+
+![曲线工具窗](assets/screenshots/06_curves.png)
+
+「色彩校正」工具窗：预设列表、胶片类型分段按钮、饱和度 / 选择性色彩 / 白平衡滑块。
+
+![色彩工具窗](assets/screenshots/07_color.png)
+
+「去色罩」工具窗：密度域片基/白场吸管、Cineon 波形、三通道绝对密度曲线、逐通道 Gain / Shift / Blackpoint、输出空间与同卷设置。
+
+![去色罩工具窗](assets/screenshots/13_density.png)
+
+内置《去色罩原理与依据》完整帮助：色罩成因、Cineon 理论、公式、原笔记步骤映射、评论区方法与工程边界、参数速查与参考来源。
+
+![去色罩原理与依据](assets/screenshots/14_density_help.png)
+
+「细节 / 纹理」工具窗：USM 锐化与彩色降噪。
+
+![细节工具窗](assets/screenshots/08_detail.png)
+
+「输出」工具窗：当前文件技术摘要、TIFF / JPEG / PNG 导出、8 / 16-bit 位深与另存 3F。
+
+![输出工具窗](assets/screenshots/09_output.png)
+
+「模拟 Flextight 848 扫描」对话框：选择画幅、分辨率（950 / 1200 / 1600 dpi）与场景。
+
+![扫描对话框](assets/screenshots/03_scan_modal.png)
+
+一次 6×6 · 950 dpi · 色卡场景的模拟扫描结果，终端逐行回放 848 流程与耗时，扫描结果自动进入图库。
+
+![扫描结果](assets/screenshots/04_scan_result.png)
+
+「关于」对话框：版本 v1.4.2、洁净室声明、已实现 / 范围边界与运行时事实。
+
+![关于对话框](assets/screenshots/05_about.png)
+
+深色主题（v1.4.2 新增）：仍为同一套经典 FlexColor / Win7 布局与控件造型，只切换深色经典皮肤；面板、菜单、输入框、直方图/曲线画布与底部图库同步换色。
+
+![深色主题工作台](assets/screenshots/19_theme_dark.png)
+
+「查看 → 外观主题」提供浅色（经典）/ 深色 / 自适应（跟随系统）三项与当前勾选；菜单栏右侧主题按钮也可快速循环切换。
+
+![深色查看菜单](assets/screenshots/20_theme_dark_view_menu.png)
+
+深色主题下的导入弹窗：弹窗、标题栏、输入框与按钮保持经典控件造型与可读对比度。
+
+![深色导入弹窗](assets/screenshots/21_theme_dark_import.png)
+
+## 命令行
+
+```text
+python -m fcr serve   [--host 127.0.0.1] [--port 8765] [--no-browser]
+python -m fcr info    <file.fff> [--json]
+python -m fcr develop <file.fff> -o out.tif [--preset positive] [--format tif|jpg|png]
+                      [--bits 8|16] [--quality 92] [--dpi 950] [--auto-levels]
+                      [--exposure ±N] [--shadow N] [--highlight N] [--gamma G] [--saturation S]
+                      [--settings settings.json]
+python -m fcr make3f  -i photo.jpg -o out.fff [--preset positive] [--dpi 300] [--max-side 4096] [--title ...] [--mirror]
+python -m fcr scan    [-o out.fff] [--simulate demo|procedural|chart|路径] [--frame 6×4.5|760a:2|35mm|4x5|6x7]
+                      [--dpi 950] [--firmware-dir DIR] [--seed N] [--json]
+python -m fcr firmware [inspect|plan] [dir] [--plan] [--json]
+python -m fcr holders [--json]
+python -m fcr presets [--json]
+python -m fcr doctor
+```
+
+几个常用例子：
+
+```powershell
+# 查看 3F 结构
+python -m fcr info examples\demo_848.fff
+
+# 按预设导出 16-bit TIFF / JPEG
+python -m fcr develop examples\demo_848.fff -o out\demo.tif --preset film_look
+python -m fcr develop examples\demo_848.fff -o out\demo.jpg --format jpg --bits 8 --quality 92
+
+# 把一张照片封装成 3F，再读出来显影
+python -m fcr make3f -i assets\demo_scene.jpg -o out\my.fff --dpi 300
+python -m fcr info out\my.fff
+
+# 模拟一次 6×6 色卡扫描并输出 JSON 摘要
+python -m fcr scan --simulate chart --frame 6×6 --dpi 950 -o out\scan_6x6.fff --json
+
+# 自检
+python -m fcr doctor
+```
+
+`firmware` 子命令会查找 848 固件目录（`FCR_FIRMWARE_DIR` 环境变量、`firmware/848`、`firmware`、`assets/firmware`，或用户指定的本地解包目录），只做**校验与下载计划**，不会连接或写入任何设备。校验通过时固件版本为 OSCode R185 / P3Main v10 / P3CCD v3。
+
+## 测试与验证
+
+```powershell
+# 单元测试 + Web API 集成测试（83 项）
+python -m unittest discover -s tests -v
+
+# 核心 / 扩展自测脚本
+python tools\selftest_core.py
+python tools\selftest_more.py
+
+# 真实浏览器 UI 冒烟（Edge headless + CDP，纯标准库；需先启动 serve）
+python tools\ui_smoke.py --server http://127.0.0.1:8765 --out assets\screenshots
+
+# 环境自检
+python -m fcr doctor
+```
+
+> 公开仓库不附带任何原厂固件。没有 `FCR_FIRMWARE_DIR` / 本地固件目录时，固件校验按降级路径运行，`test_real_dir_if_available` 自动跳过，CI 仍会执行其余全部测试。
+
+当前实测结果：
+
+| 检查项 | 结果 |
+| --- | --- |
+| `unittest discover -s tests` | **83 项测试通过**（本机含真实固件目录时 83/83；公开仓库不附带原厂固件时 82 通过 + 1 跳过，固件缺失走显式降级断言；覆盖 settings、3F 容器、显影管线、密度域 / TIFF 输入、协议与固件、扫描器、Web API + 前端静态一致性 / 经典工作台契约；`test_library_modern.py` 7 项覆盖 v1.4.2 版本、浅色/深色/自适应主题 API / 非法模式拒绝 / 重启持久化、经典主题与深色变量/主题入口静态契约、多文件/文件夹导入与缩略图、每张独立设置与 `library.json` 持久化恢复、批量自动校正 + 批量导出 Q98 4:4:4 / 重名 `_2` Q92 4:2:2 / 16-bit TIFF、移除/清空/排序/参数校验/空图库 409、JPEG 默认 Q98 与采样规则实测） |
+| `tools\ui_smoke.py` | **63 / 63 通过**，无未捕获 JS 异常，输出 **18 张** v1.4.2 界面截图（经典 FlexColor / Win7 浅灰主工作台、白底直方图/曲线、去色罩与原理帮助、导入弹窗多选/文件夹/上传/拖放提示、胶片图库与缩略图切换、批量自动校正 toast 与已调整标记、批量导出弹窗默认 JPEG/Q98/4:4:4/16-bit 禁选、真实落盘导出与结果卡、清空确认框取消、关于框 1.4.2、深色工作台/查看菜单/导入弹窗、三态切换与自适应解析、菜单切回浅色）；另验证桌面壳与空图库空状态 |
+| 真实 3F 回归 | 本机真实 Flextight X5 3F 样本：714 MB Photoshop 重存单 IFD（5754×20681）打开 0.21 s、预览 384×1379、全分辨率 JPEG 导出 3.9 s；1.24 GB 原生 X5 3F（7593×27169）打开约 0.16 s、预览 380×1358；新管线显影与文件内 IFD1 差异平均 0.00785 灰阶、p95=0（`with_usm=True`） |
+| 37 张 16-bit TIFF 现代工作流（v1.4.0 验证记录，v1.4.1–v1.4.2 内核未变） | 源目录 37 张 14.3–40.3 MB TIFF（合计 1.4 GB）：一次文件夹导入 37/37（5.8 s，各生成 420 px 缩略图）→ 全部自动校正 37/37（14.0 s，全部标记已调整）→ 逐张预览 → 批量导出 JPEG 8-bit Q98 37/37（43.3 s，输出合计 257.5 MB，平均 **6.96 MB**，范围 3.32–9.69 MB）；37/37 合法 RGB JPEG、尺寸与源完全一致、37/37 `4:4:4`（Pillow `sampling=0`）、37/37 嵌入 sRGB ICC、`pipeline=density`、Q98；无全黑/全白/损坏，预览与成片亮度均值最大差 0.25；总耗时约 99.5 s，37/37 OK |
+| `python -m fcr doctor` | Python / numpy / Pillow / Web 3 文件 / 输出目录 / 848 固件 / 演示 3F / scsiscan 结构体 全部 OK；「实机扫描验证」一项明确标注为未验证 |
+| CLI 冒烟 | `info` / `develop`（TIF16、JPG、PNG）/ `make3f` / `scan` / `firmware --plan` 均通过 |
+| 桌面启动器与安装包 | `FlexColorReborn.exe --no-browser` 与 Edge `--app` 窗口均实测通过；v1.4.2 安装向导静默安装、注册表版本、冻结版真实 Edge 应用窗口下的原生对话框归属/置前/任务栏去重、三态主题持久化、冻结版启动/API/图库批量、重启恢复、静默卸载与单文件便携版均经 E2E 实测通过；v1.4.1、v1.4.0 及更早版本记录保留 |
+
+## 项目结构
+
+```text
+FlexColor_Reborn/
+├─ fcr/                     Python 包（后端 + CLI）
+│  ├─ settings.py           设置模型、默认值、7 个内置预设
+│  ├─ settings_binary.py    0xB4C5 二进制设置编解码、XML 标签载荷
+│  ├─ tiffio.py             TIFF / IFD 读写器
+│  ├─ tiffsource.py         未压缩 16-bit 线性 TIFF 输入适配器
+│  ├─ threef.py             3F 容器读写、gamma2 编码、预览/缩略图
+│  ├─ pipeline.py           14-bit 显影管线、LUT、直方图、打包
+│  ├─ density.py            Cineon 密度域去色罩引擎、诊断与同卷设置
+│  ├─ protocol.py           848 CDB / Sense / 固件头部模型
+│  ├─ firmware.py           848 固件校验与下载分块计划
+│  ├─ holders.py            片夹光学码编解码、画幅表
+│  ├─ scanner.py            模拟扫描（校准、行对齐、写 3F）
+│  ├─ win_scsi.py           SCSISCAN_CMD 布局与只读实机探测（Windows）
+│  ├─ demo.py               内置示例 3F 的生成/定位
+│  ├─ dialogs.py            原生多选文件 / 文件夹选择框（Win32 GetOpenFileNameW / SHBrowseForFolderW，hwndOwner 归属主窗口 + 临时置前 + 任务栏去重；其他平台 tkinter 兜底）
+│  ├─ server.py             本地 HTTP 服务与 API（图库 / 缩略图 / 批处理 / 流式上传 / 懒加载全幅 raw / JPEG 质量采样）
+│  ├─ desktop.py            本地桌面启动器（单实例、端口选择、Edge/Chrome --app、用户数据目录）
+│  ├─ cli.py / __main__.py  CLI
+│  └─ web/                  index.html · app.css · app.js · favicon.ico（无框架）
+├─ assets/
+│  ├─ demo_scene.jpg        演示照片
+│  ├─ flexcolor_reborn.ico  自绘应用 / 安装向导 / 卸载器图标（多尺寸 ICO）
+│  ├─ icon_256.png          自绘图标 256 px 预览
+│  └─ screenshots/          UI 冒烟测试与安装向导截图
+├─ examples/
+│  ├─ demo_848.fff          内置示例 3F（6×4.5 · 950 dpi · 24.97 MB）
+│  └─ demo_848.scan.json    生成该示例时的模拟扫描日志
+├─ tests/                   83 项 unittest（含 test_density.py、test_import_export.py、test_library_modern.py）
+├─ tools/
+│  ├─ selftest_core.py · selftest_more.py · ui_smoke.py
+│  ├─ make_icon.py          自绘图标生成（PNG / ICO / favicon）
+│  ├─ desktop_entry.py      PyInstaller 桌面入口
+│  ├─ version_info.txt      Windows 版本资源（1.4.2.0）
+│  ├─ build_windows_installer.py  安装包构建脚本
+│  └─ installer/
+│     ├─ Setup.cs           WinForms 安装向导（内嵌 payload.zip 资源）
+│     ├─ Uninstall.cs       卸载程序（临时副本 + /CLEANUP 自清理）
+│     └─ installer.manifest asInvoker + Common Controls 清单
+├─ docs/
+│  ├─ ARCHITECTURE.md       架构、数据流、容器布局、显影顺序、密度引擎、API、图库与批处理
+│  ├─ DENSITY_PRINCIPLES.md 去色罩原理、公式、原笔记/评论区依据与边界
+│  ├─ COMPATIBILITY.md      已实现 / 近似重建 / 未实现 / 已知限制
+│  └─ CLEANROOM.md          洁净室来源、边界与声明
+├─ out/                     运行时输出目录（默认被 .gitignore 忽略；图库位于 out/library/）
+├─ .github/                 CI 工作流、Issue 表单与 PR 模板
+├─ reports/                 发布准备度审计报告（按日期另存）
+├─ requirements.txt         运行依赖（numpy、Pillow）
+├─ THIRD-PARTY-NOTICES.md   第三方来源与许可声明
+├─ CONTRIBUTING.md · CODE_OF_CONDUCT.md · SECURITY.md
+├─ pyproject.toml
+├─ run_flexcolor.cmd        Windows 一键启动
+├─ CHANGELOG.md
+└─ LICENSE                  MIT
+```
+
+## 文档
+
+- **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — 模块职责、3F 布局、显影管线顺序、密度域引擎、848 扫描流程、Web API 与前端结构。
+- **[docs/DENSITY_PRINCIPLES.md](docs/DENSITY_PRINCIPLES.md)** — 去色罩原理与依据：色罩成因、Cineon 锚点、公式、原笔记步骤映射、评论区方法与工程边界、参数速查、参考来源与洁净室声明（与软件内完整帮助一致）。
+- **[docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)** — 兼容性矩阵：哪些有逆向资料依据、哪些是合理近似、哪些明确没做，以及已知限制。
+- **[docs/CLEANROOM.md](docs/CLEANROOM.md)** — 洁净室来源与规则、商标声明、与原始安装包的关系。
+- **[CHANGELOG.md](CHANGELOG.md)** — 版本记录。
+
+本项目的规格来源与分析过程仅作为本地研究资料保存，不随软件分发；公开仓库只包含独立编写的源码、文档与自生成素材。
+
+## 边界（请先读）
+
+这是一次**洁净室重写**，不是哈苏官方软件，与 Hasselblad / Imacon 权利人无关。它实现了 FlexColor 4.8 最核心的「3F 读写 → 显影 → 导出」与「Flextight 848 模拟扫描」，但以下内容**明确不在范围内**：
+
+- 相机联机拍摄（哈苏 H 系列等）、Photoshop 3F 插件、Windows Shell 扩展、FCRP 服务；
+- 自动灰尘 / 划痕修复（`ApplyDust` 在本实现中不生效）、真实扫描仪的完整 SCSI 传输层（只提供结构体布局与只读检测试探）；
+- BigTIFF、16-bit JPEG/PNG（JPEG/PNG 固定 8-bit）、HEIC 等；TIFF 输入仅支持未压缩 baseline 16-bit RGB/RGBA（不接受 8-bit、压缩、PlanarConfig=2、BMP 等），且 TIFF 输入不能另存为 3F；
+- 外部 3D LUT（`.cube` 等）自动载入：密度引擎可导出 ARRI LogC3 / Cineon10 中间片供外部套用还原 LUT，但不在本软件内自动加载外部 LUT；
+- **真实 Flextight 848 实机扫描未验证**：模拟器按公开协议资料实现，下载计划只生成不执行；`win_scsi.py` 仅做只读的枚举与 INQUIRY，不发送任何写命令。
+
+v1.3.0 起 14-bit 显影管线（色调 LUT 顺序、负片相切抛物线、Contrast/Brightness、ColorMap、Lightness、USM、灰阶系数）已按公开逆向资料（flexdrum `docs/re/image-pipeline.md`）的公式重建，真实 Flextight X5 3F 显影结果与文件内 IFD1 的回归差异降到平均 0.00785 灰阶（`with_usm=True`，p95=0）；自动色阶阈值、部分 ICC/输出细节仍属独立实现或近似，不保证所有文件逐像素一致。密度域去色罩引擎按公开数学公式（Cineon 理论 + 公开讨论的流程）独立实现，属于同一数学框架下的独立实现，不保证与 NamiColor / DaVinci Resolve 逐像素一致。v1.4.0 引入、v1.4.1 保留、v1.4.2 继续保留的图库、批量自动校正与导出均复用同一显影/密度内核，仅新增工作流、界面层与外观主题；v1.4.1 只做 UI 风格回退（经典 FlexColor / Win7 老电脑外观），v1.4.2 只做原生对话框归属/置前修复与浅色/深色/自适应主题，不改显影/密度/导出算法；图库索引与缩略图只写入用户数据目录 `out/library`，不会改动源文件。详见 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) 与 [docs/DENSITY_PRINCIPLES.md](docs/DENSITY_PRINCIPLES.md)。
+
+## 致谢与许可
+
+- 规格与协议细节主要来自 [narrowstacks/flexdrum](https://github.com/narrowstacks/flexdrum) 仓库的 `docs/re` 逆向笔记，以及对本机 FlexColor 4.8.9.1 安装包的只读静态分析。
+- 本项目源码以 [MIT License](LICENSE) 发布；`FlexColor`、`Hasselblad`、`Flextight` 为其各自权利人的商标，仅用于说明兼容对象。

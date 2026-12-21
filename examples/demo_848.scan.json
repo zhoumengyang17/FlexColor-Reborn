@@ -1,0 +1,157 @@
+{
+  "ok": true,
+  "path": "examples\\demo_848.fff",
+  "name": "demo_848.fff",
+  "size": 26183813,
+  "width": 2244,
+  "height": 1683,
+  "dpi": 950.0,
+  "requested_dpi": 950,
+  "frame": {
+    "code": 30218,
+    "sub": 2,
+    "name": "6×4.5",
+    "width_cm": 6.0,
+    "height_cm": 4.5,
+    "category": "120",
+    "holder_name": "6×6 / 6×4.5",
+    "dims_inferred": true,
+    "code_hex": "0x760a",
+    "key": "760a:2"
+  },
+  "take": 3,
+  "line_bytes": 13512,
+  "reads": 85,
+  "log": [
+    {
+      "no": 1,
+      "title": "设备枚举 · INQUIRY",
+      "detail": "CDB 12 00 00 00 24 00 → vendor “Imacon” · product “Flextight 848” · rev “R185”；vendor 校验通过。模型 5 · Protocol 2 · CCD 7992 px（9 µm）· take (1, 2, 3, 4) · 预览宽 666",
+      "status": "ok",
+      "ms": 24.2
+    },
+    {
+      "no": 2,
+      "title": "固件版本校验",
+      "detail": "目录 firmware\\848：OSCode R185 与 INQUIRY 修订一致 · P3Main v10（p3main.ncd / 2s100fg256）· P3CCD v3（x3-ccd.ncd / 2s50tq144）；848 四件套校验通过。（真实设备每次上电由主机经 WRITE(10) 重新下载）",
+      "status": "ok",
+      "ms": 0.0
+    },
+    {
+      "no": 3,
+      "title": "片夹识别 · 光学码",
+      "detail": "33 格 × 0.08 cm 码条（绿通道）→ 15-bit 代码 0x760a；校验格 0/32 亮、奇数格暗 → OK；映射画幅 sub 2 “6×4.5”（6.0 × 4.5 cm，标称）。",
+      "status": "ok",
+      "ms": 0.0
+    },
+    {
+      "no": 4,
+      "title": "取数与窗口 · SET WINDOW",
+      "detail": "请求 950 dpi → 有效 950.0 dpi；2244 × 1683 px；take=3（7992/3=2664 px ≥ 宽度）；g=4，环 9 行，SET WINDOW 行数=1693。CDB 24 00 00 00 00 00 00 00 44 00；载荷 68 B：分辨率字段 3166667（1/10000 dpi）、透射 1、积分 1052 µs；帧首 00 00 00 00 00 00 00 00 00 00 CB 51 30 00 00 00 …",
+      "status": "ok",
+      "ms": 0.0
+    },
+    {
+      "no": 5,
+      "title": "白校准 · 开灯",
+      "detail": "50 行（READ(10) 每次 10 行；丢弃前 6 行）→ 每列通道均值 ≈ [17399.3, 17394.5, 17400.0]；积分时间微调：中央 75% 峰值目标 < 15251，已满足；开灯扫描模式 F0 00 01 02 01 00 00 00 02 00。",
+      "status": "ok",
+      "ms": 0.1
+    },
+    {
+      "no": 6,
+      "title": "暗校准 · 关灯",
+      "detail": "60 行（丢弃 0..5 与末 4 行）→ pedestal ≈ [36.48, 35.69, 35.33]；注：Windows FlexColor 4.8.9.1 + 848 实机 trace 为 18 次 READ(10) × 10 行 = 180 行（take 4），本模拟器按公开流程取 60 行。FinishDarkAndWhiteCalibration：目标 17406（≈106% 满量程）、pedestal 35 → gain [1.0004700422286987, 1.0006999969482422, 1.0003600120544434]",
+      "status": "ok",
+      "ms": 0.0
+    },
+    {
+      "no": 7,
+      "title": "对焦 · FocusCorrection",
+      "detail": "最终扫描且自动对焦开启：SET WINDOW 扫焦 + ScanCommand(6,8) → 锐度峰值搜索，结果 +0.02 mm（模拟值）；预览不对焦（PerformAutoFocusBeforeWhite=false）。",
+      "status": "ok",
+      "ms": 663.8
+    },
+    {
+      "no": 8,
+      "title": "最终扫描 · READ(10)",
+      "detail": "ScanCommand(1,opt) [1B]；每行 2244+8 个 16-bit LE 交错像素 = 13,512 B；每次 READ 最多 20 行（上限 20 行 / 双缓冲 2,048,000 B）→ 85 次 READ(10) 覆盖 1693 行；首条 CDB 28 00 01 00 14 00 04 1f a0 00；行首暗参考 8 px（跳过、不做暗跟踪）。扫描结束发 DB 00 00 00 00 00。",
+      "status": "ok",
+      "ms": 0.1
+    },
+    {
+      "no": 9,
+      "title": "显影与写出 3F",
+      "detail": "IFD0 2244×1683 RGB16（gamma-2.0 14-bit <<2，单 strip 22,659,912 B）→ IFD1 561×420 RGB8 校正预览 → IFD2 同尺寸 16-bit 未校正预览 → 0xC51A 缩略图 300×225；0xC519 XML 11,356 B（tag 预留 400000 B）；0xB4C5 二进制 443 B（预留 200000 B）；共 26.18 MB。",
+      "status": "ok",
+      "ms": 116.1
+    }
+  ],
+  "calibration": {
+    "dark_avg": [
+      36.476,
+      35.686,
+      35.333
+    ],
+    "white_avg": [
+      17399.34,
+      17394.49,
+      17400.04
+    ],
+    "gain": [
+      1.000469,
+      1.000703,
+      1.000362
+    ],
+    "white_target": 17406.0,
+    "pedestal": 35.0,
+    "dark_std_dev": 2.13,
+    "exposure_scale": 17559.37,
+    "white_rows": 50,
+    "dark_rows": 60,
+    "trace_dark_rows": 180
+  },
+  "write": {
+    "path": "examples\\demo_848.fff",
+    "size": 26183813,
+    "width": 2244,
+    "height": 1683,
+    "preview": [
+      561,
+      420
+    ],
+    "thumbnail": [
+      300,
+      225
+    ],
+    "offsets": {
+      "source": 8,
+      "xml": 75,
+      "binary": 400075,
+      "ifd0": 600075,
+      "ifd1": 1402953,
+      "ifd2": 1403137,
+      "raw": 1403321,
+      "preview8": 24063233,
+      "preview16": 24770093
+    },
+    "xml_len": 11356,
+    "xml_tag_len": 400000,
+    "binary_len": 443,
+    "binary_tag_len": 200000,
+    "ifd0_entries": 20,
+    "raw_bytes": 22659912
+  },
+  "duration_ms": 804.5,
+  "firmware": {
+    "dir": "firmware\\848",
+    "ok": true,
+    "summary": {
+      "os_revision": "R185",
+      "main_fpga_version": 10,
+      "ccd_fpga_version": 3
+    }
+  },
+  "software": "FlexColor Reborn 1.0",
+  "serial": "FXSIM000848"
+}

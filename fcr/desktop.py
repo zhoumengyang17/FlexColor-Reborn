@@ -1,0 +1,355 @@
+"""Windows 桌面入口：启动内嵌工作台服务，并用 Edge / Chrome 应用窗口打开。
+
+打包后（PyInstaller onedir）由 `FlexColorReborn.exe` 调用：
+- 首次运行时把内置示例释放到当前用户的本地数据目录；
+- 在 127.0.0.1 的空闲端口上启动 ThreadingHTTPServer；
+- 使用独立浏览器配置目录以 `--app=` 应用窗口打开界面（无标签栏 / 地址栏）；
+- 关闭应用窗口后自动停止本地服务。
+
+不修改系统 Python 环境；命令行参数 `--no-browser` 仅供诊断与自动化测试。
+"""
+from __future__ import annotations
+
+import ctypes
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+import traceback
+import urllib.request
+import webbrowser
+from pathlib import Path
+
+from . import APP_NAME, __version__
+
+MUTEX_NAME = "Local\\FlexColorRebornDesktopApp"
+DEFAULT_PORT = 8765
+PORT_RANGE = 24
+
+
+# ---------------------------------------------------------------------------
+# 路径与日志
+# ---------------------------------------------------------------------------
+
+def _executable_dir() -> Path:
+    """返回启动器 exe 所在目录（源码运行时为项目根目录）。"""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parents[1]
+
+
+def _bundle_dir() -> Path:
+    """返回随程序打包的资源根（PyInstaller onedir 为 _internal，onefile 为临时解包目录）。"""
+    if getattr(sys, "frozen", False):
+        return Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent)).resolve()
+    return Path(__file__).resolve().parents[1]
+
+
+def is_portable() -> bool:
+    """绿色便携版标记：exe 同目录或打包资源内存在 portable.flag。"""
+    return ((_executable_dir() / "portable.flag").is_file()
+            or (_bundle_dir() / "portable.flag").is_file())
+
+
+def app_home() -> Path:
+    """当前用户的 FlexColor Reborn 数据根目录；便携版写入 exe 旁 FlexColor_Reborn_Data。"""
+    override = os.environ.get("FCR_DESKTOP_HOME")
+    if override:
+        return Path(override).expanduser().resolve()
+    if is_portable():
+        return _executable_dir() / "FlexColor_Reborn_Data"
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA")
+        if not base:
+            base = str(Path.home() / "AppData" / "Local")
+        return Path(base) / APP_NAME
+    return Path.home() / ".local" / "share" / APP_NAME
+
+
+def seed_root() -> Path:
+    """随程序打包的种子资源目录（示例 3F 与演示照片）。"""
+    override = os.environ.get("FCR_DESKTOP_SEED")
+    if override:
+        return Path(override).expanduser().resolve()
+    if getattr(sys, "frozen", False):
+        base = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+        for cand in (base / "seed", Path(sys.executable).resolve().parent / "seed"):
+            if cand.is_dir():
+                return cand
+    return Path(__file__).resolve().parents[1]
+
+
+def _log(home: Path, message: str) -> None:
+    try:
+        home.mkdir(parents=True, exist_ok=True)
+        path = home / "app.log"
+        if path.exists() and path.stat().st_size > 512 * 1024:
+            path.replace(path.with_suffix(".log.1"))
+        stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write(f"[{stamp}] {message}\n")
+    except OSError:
+        pass
+
+
+def prepare_data_root(seed: Path, home: Path) -> Path:
+    """准备可写的用户数据目录，并在首次运行时释放内置示例。"""
+    data = home / "data"
+    for sub in ("assets", "examples", "out"):
+        (data / sub).mkdir(parents=True, exist_ok=True)
+    copies = (
+        (seed / "assets" / "demo_scene.jpg", data / "assets" / "demo_scene.jpg"),
+        (seed / "examples" / "demo_848.fff", data / "examples" / "demo_848.fff"),
+        (seed / "examples" / "demo_848.scan.json", data / "examples" / "demo_848.scan.json"),
+    )
+    for src, dst in copies:
+        if src.is_file() and not dst.exists():
+            shutil.copy2(src, dst)
+    return data
+
+
+# ---------------------------------------------------------------------------
+# 单实例 / 端口
+# ---------------------------------------------------------------------------
+
+def _acquire_single_instance() -> tuple[object | None, bool]:
+    """返回 (互斥量句柄, 是否已有实例在运行)。"""
+    if os.name != "nt":
+        return None, False
+    # 可选命名空间（自动化测试并行启动便携版 / 安装版时避免与用户正在运行的实例互斥）
+    extra = "".join(ch for ch in os.environ.get("FCR_MUTEX_SUFFIX", "") if ch.isalnum() or ch in "-_")
+    mutex_name = MUTEX_NAME + ("-Portable" if is_portable() else "") + (f"-{extra}" if extra else "")
+    try:
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateMutexW.restype = ctypes.c_void_p
+        k32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
+        handle = k32.CreateMutexW(None, False, mutex_name)
+        err = ctypes.get_last_error()
+        if handle and err == 183:  # ERROR_ALREADY_EXISTS
+            k32.CloseHandle(ctypes.c_void_p(handle))
+            return None, True
+        return handle, False
+    except Exception:  # noqa: BLE001
+        return None, False
+
+
+def _release_mutex(handle: object | None) -> None:
+    if handle and os.name == "nt":
+        try:
+            ctypes.WinDLL("kernel32", use_last_error=True).CloseHandle(ctypes.c_void_p(handle))
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _port_free(port: int) -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        try:
+            s.bind(("127.0.0.1", port))
+            return True
+        except OSError:
+            return False
+
+
+def pick_port(start: int = DEFAULT_PORT) -> int:
+    for port in range(start, start + PORT_RANGE):
+        if _port_free(port):
+            return port
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def _write_port(home: Path, port: int) -> None:
+    try:
+        (home / "server.port").write_text(str(port), encoding="ascii")
+    except OSError:
+        pass
+
+
+def _read_port(home: Path) -> int | None:
+    try:
+        raw = (home / "server.port").read_text(encoding="ascii").strip()
+        port = int(raw)
+        return port if 1 <= port <= 65535 else None
+    except (OSError, ValueError):
+        return None
+
+
+def _clear_port(home: Path) -> None:
+    try:
+        (home / "server.port").unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _app_url(port: int) -> str:
+    return f"http://127.0.0.1:{port}/?desktop=1"
+
+
+# ---------------------------------------------------------------------------
+# 浏览器应用窗口
+# ---------------------------------------------------------------------------
+
+def find_app_browser() -> Path | None:
+    explicit = os.environ.get("FCR_BROWSER_EXE")
+    candidates: list[Path] = []
+    if explicit:
+        candidates.append(Path(explicit))
+    local = os.environ.get("LOCALAPPDATA")
+    pf = os.environ.get("ProgramFiles", r"C:\Program Files")
+    pf86 = os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")
+    if local:
+        candidates += [
+            Path(local) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
+            Path(local) / "Google" / "Chrome" / "Application" / "chrome.exe",
+        ]
+    candidates += [
+        Path(pf86) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
+        Path(pf) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
+        Path(pf86) / "Google" / "Chrome" / "Application" / "chrome.exe",
+        Path(pf) / "Google" / "Chrome" / "Application" / "chrome.exe",
+    ]
+    for cand in candidates:
+        if cand.is_file():
+            return cand
+    return None
+
+
+def open_app_window(url: str, home: Path, *, wait: bool) -> bool:
+    """以独立配置目录的应用窗口打开界面；无 Edge/Chrome 时退回默认浏览器。"""
+    exe = find_app_browser()
+    if exe:
+        profile = home / "browser-profile"
+        profile.mkdir(parents=True, exist_ok=True)
+        args = [
+            str(exe),
+            f"--app={url}",
+            f"--user-data-dir={profile}",
+            "--window-size=1600,1000",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-background-mode",
+            "--disable-extensions",
+            "--disable-sync",
+            "--disable-background-networking",
+            "--disable-component-update",
+            "--disable-features=Translate,msEdgeTranslate",
+        ]
+        _log(home, f"launch app window: {exe} --app={url}")
+        proc = subprocess.Popen(args, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if wait:
+            proc.wait()
+        return True
+    _log(home, "no Edge/Chrome found, fallback to default browser")
+    webbrowser.open(url)
+    if wait:
+        _message_box(APP_NAME, "FlexColor Reborn 已在默认浏览器中打开。\n\n"
+                               "使用完毕后点击「确定」即可退出本地服务。", error=False)
+    return False
+
+
+def _message_box(title: str, text: str, *, error: bool) -> None:
+    if os.name == "nt":
+        try:
+            flags = 0x10 if error else 0x40
+            ctypes.windll.user32.MessageBoxW(0, text, title, flags)
+            return
+        except Exception:  # noqa: BLE001
+            pass
+    stream = sys.stderr or sys.stdout
+    if stream is not None:
+        print(f"{title}: {text}", file=stream)
+
+
+# ---------------------------------------------------------------------------
+# 服务与主流程
+# ---------------------------------------------------------------------------
+
+def _wait_ready(port: int, timeout: float = 30.0) -> bool:
+    deadline = time.time() + timeout
+    url = f"http://127.0.0.1:{port}/api/state"
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen(url, timeout=1.5) as resp:
+                if resp.status == 200:
+                    return True
+        except Exception:  # noqa: BLE001
+            time.sleep(0.15)
+    return False
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    no_browser = "--no-browser" in argv
+    home = app_home()
+    home.mkdir(parents=True, exist_ok=True)
+    _log(home, f"start {APP_NAME} {__version__} argv={argv}")
+
+    mutex_handle, already_running = _acquire_single_instance()
+    if already_running:
+        port = None
+        for _ in range(50):
+            port = _read_port(home)
+            if port:
+                break
+            time.sleep(0.1)
+        if port:
+            _log(home, f"already running on port {port}, open another window")
+            open_app_window(_app_url(port), home, wait=False)
+            return 0
+        _message_box(APP_NAME, "FlexColor Reborn 已在运行，但未找到本地服务端口。\n"
+                               "请在任务管理器中结束 FlexColorReborn.exe 后重试。", error=True)
+        return 1
+
+    httpd = None
+    try:
+        seed = seed_root()
+        data_root = prepare_data_root(seed, home)
+        port = pick_port()
+        from .server import create_server  # 延迟导入，缩短错误提示路径
+
+        httpd = create_server("127.0.0.1", port, project_root=data_root,
+                              open_demo=True, verbose=False)
+        thread = threading.Thread(target=httpd.serve_forever,
+                                  kwargs={"poll_interval": 0.1}, daemon=True)
+        thread.start()
+        if not _wait_ready(port):
+            raise RuntimeError(f"本地工作台在端口 {port} 上启动超时")
+        _write_port(home, port)
+        _log(home, f"server ready: {_app_url(port)} data={data_root}")
+        if no_browser:
+            while True:
+                time.sleep(0.5)
+        open_app_window(_app_url(port), home, wait=True)
+        _log(home, "app window closed, shutting down")
+        return 0
+    except KeyboardInterrupt:
+        return 0
+    except Exception as exc:  # noqa: BLE001
+        _log(home, "ERROR " + traceback.format_exc())
+        _message_box(APP_NAME, f"FlexColor Reborn 启动失败：\n\n{exc}\n\n"
+                               f"日志：{home / 'app.log'}", error=True)
+        return 1
+    finally:
+        if httpd is not None:
+            try:
+                st = getattr(httpd, "state", None)
+                if st is not None and getattr(st, "doc", None) is not None:
+                    st.doc.close()
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                httpd.shutdown()
+                httpd.server_close()
+            except Exception:  # noqa: BLE001
+                pass
+        _clear_port(home)
+        _release_mutex(mutex_handle)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

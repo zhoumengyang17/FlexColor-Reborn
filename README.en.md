@@ -1,0 +1,334 @@
+# FlexColor Reborn
+
+[![Release](https://img.shields.io/github/v/release/zhoumengyang17/FlexColor-Reborn?color=brightgreen)](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest)
+[![Tests](https://img.shields.io/badge/tests-83%20tests-brightgreen)](tests/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
+
+[简体中文](README.md) | **English**
+
+**A clean-room reimplementation of FlexColor 4.8.x** — a 3F (`.fff`) rendering
+workbench, 14-bit image pipeline, Cineon density-domain orange-mask removal for
+3F / 16-bit linear TIFF, and a Flextight 848 scanner simulator.
+
+It is pure Python (≥3.11) + NumPy + Pillow, with a standard-library threaded
+HTTP server and a framework-free, CDN-free local web UI. The interface is in
+Simplified Chinese and keeps the classic FlexColor / Windows 7 desktop look.
+**No Hasselblad/Imacon binaries, firmware, ICC profiles, icons, or installers
+are included, linked, or redistributed.**
+
+> **Release version mapping:** the public GitHub Release tag extends the
+> Hasselblad FlexColor 4.8.9.1 version line by one segment: **`v4.8.9.1.1`**.
+> The internal application build and UI version is **`1.4.2`**.
+
+![FlexColor Reborn workbench](assets/screenshots/01_workbench.png)
+
+## What it is
+
+The original FlexColor 4.8.9.1 ships as a legacy nested Windows installer. This
+project uses public reverse-engineering notes
+([narrowstacks/flexdrum](https://github.com/narrowstacks/flexdrum) `docs/re`) and
+read-only behavior observations as specification sources, then implements the
+core workflow from scratch:
+
+- Read and write FlexColor 4.8-compatible **3F scan containers**.
+- Reconstruct the **14-bit rendering pipeline** following the published stage
+  order and formulas.
+- Simulate the **Flextight 848** flow from INQUIRY to a written 3F file.
+- Provide a local **web workbench** and a full-featured **CLI**.
+
+## Highlights
+
+- **Modern library workflow** (v1.4.0, retained through v1.4.2)
+  - Multi-file and recursive folder import through native system dialogs
+    (`GetOpenFileNameW` / `SHBrowseForFolderW` on Windows), drag-and-drop, upload
+    to workspace, plus a path-import fallback. v1.4.2 fixes dialog ownership and
+    z-order (`hwndOwner`, top-most + foreground activation) and removes duplicate
+    taskbar entries via `WS_EX_TOOLWINDOW`.
+  - Persistent bottom filmstrip library (`out/library/library.json` and
+    thumbnails) with per-photo settings, 3F/TIFF badges, edited markers, and
+    ←/→ navigation. Removing or clearing entries never deletes source files.
+  - Batch auto-levels for the whole library and batch export with live progress,
+    per-file results, collision-safe `_2`/`_3` naming, and an "open output
+    folder" action.
+  - JPEG defaults to **Q98 + 4:4:4 (no chroma subsampling) + full resolution +
+    embedded sRGB ICC**. On 37 16-bit TIFFs (~30 MP), average output size was
+    **6.96 MB** (range 3.32–9.69 MB).
+- **Three themes** (v1.4.2): Light (classic), Dark, and Auto (follows Windows
+  `AppsUseLightTheme`). Switch from **View → Appearance Theme** or the title-bar
+  button; persisted in `library.json` and `localStorage`.
+- **3F container compatibility**: big-endian TIFF layout; 14-bit scan data
+  stored gamma-2.0 shifted left by 2; IFD0 / IFD1 8-bit preview / IFD2 16-bit
+  preview / `0xC51A` thumbnail; `0xB4C7` SourceInfo; dual XML (`0xC519`) and
+  binary (`0xB4C5`) settings; reader handles XML, binary, legacy `0xB4C0`,
+  endianness, multi-strip, single-IFD Photoshop re-saves, and rejects camera
+  `.3fr` with an explanatory error. Large files use lightweight previews with
+  lazy full-resolution raw loading.
+- **Cineon density-domain orange-mask removal** (v1.2.0): input from 3F linear
+  14-bit raw or uncompressed 16-bit RGB/RGBA linear TIFF; `D = -log10(T)`
+  per-channel density; base/film-white pickers, 0.5%/99.5% percentile alignment,
+  gain/shift/blackpoint, Cineon anchors 95–685 (or 0–1023), input color-space
+  matrices, and sRGB / Rec.709 / ARRI LogC3 (EI 800) / Cineon 10-bit outputs.
+  Includes Cineon waveform, absolute density curves, roll settings, and a
+  built-in Chinese help dialog explaining the theory, formulas, references, and
+  boundaries.
+- **14-bit rendering pipeline**: published LUT order, negative toe/shoulder
+  curve, 7-channel point curves, Contrast/Brightness, neutral gray curve,
+  shadow/highlight/dot-color levels, selective color, Saturation, Lightness,
+  mirror, USM, RGB-to-gray weights, and bit-depth packing. On a real Flextight X5
+  3F regression, `with_usm=True` differs from the embedded IFD1 by 0.00785 gray
+  levels on average (p95 = 0).
+- **Flextight 848 protocol model**: CDB encoding/decoding, Sense data, firmware
+  quartet validation (OSCode R185 / P3Main v10 / P3CCD v3 / OSLoader), Xilinx
+  header parsing, and download block planning (plan only, never writes devices).
+- **Holder optical codes**: 15-bit encoding/decoding over 33 cells × 0.08 cm,
+  error classes, alias resolution, and 20+ standard holder/frame presets.
+- **Simulated scanning**: demo / procedural / color-chart / arbitrary image
+  input, frame and dpi-based geometry, realistic noise, dark/white calibration,
+  interleaved row gaps, RGB alignment, and a 9-step scan log.
+- **Classic desktop UI with modern logic**: Aero-style title bar, seven-item menu
+  bar, left parameter column, central preview canvas (fit / 100% / zoom / crop
+  guide / draggable split compare), right-side tool tabs (Histogram, Curves,
+  Color, Density, Detail, Output), top command bar, and bottom filmstrip.
+
+### Screenshots
+
+| Classic light workbench | Dark theme |
+| --- | --- |
+| ![Workbench](assets/screenshots/01_workbench.png) | ![Dark theme](assets/screenshots/19_theme_dark.png) |
+
+| Density / orange-mask tool | Built-in density principles help |
+| --- | --- |
+| ![Density tool](assets/screenshots/13_density.png) | ![Density principles help](assets/screenshots/14_density_help.png) |
+
+| Windows installer | Import dialog |
+| --- | --- |
+| ![Installer](assets/screenshots/10_installer_welcome.png) | ![Import dialog](assets/screenshots/15_open_dialog.png) |
+
+More screenshots are available in [`assets/screenshots/`](assets/screenshots/).
+
+## Download and install (Windows)
+
+Get the latest files from [GitHub Releases](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest)
+(release **v4.8.9.1.1**, application build **1.4.2**). No Python installation is
+required.
+
+| Asset | Size (bytes) | SHA-256 |
+| --- | ---: | --- |
+| [`FlexColor_Reborn_Setup_v1.4.2.exe`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_Setup_v1.4.2.exe) | 51,916,800 | `c979d9346510b867350fbd89790cdc2be24cfc8b520fe0673d76629244af5fa3` |
+| [`FlexColor_Reborn_Portable_v1.4.2.exe`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_Portable_v1.4.2.exe) | 51,784,687 | `708e829f7da70ec75ec2db044546d20e9edb7cf781f7204256a6426f6430c38b` |
+| [`FlexColor_Reborn_Portable_v1.4.2.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_Portable_v1.4.2.zip) | 51,688,495 | `e82a8d53c21a2889ce53480d6357d9d7ee5920095237829744251ecdf7d6c1ee` |
+
+Also published on the Release: source archive
+`FlexColor-Reborn-v4.8.9.1.1-Source.zip`, `README.md`, `README.en.md`, `LICENSE`,
+`THIRD-PARTY-NOTICES.md`, `requirements.txt`, and `SHA256SUMS.txt`.
+
+### Installer
+
+1. Run `FlexColor_Reborn_Setup_v1.4.2.exe` (Simplified Chinese, classic Windows
+   wizard). Choose installation folder, shortcuts, and whether to launch.
+2. Default install location is `%LOCALAPPDATA%\Programs\FlexColor Reborn`;
+   **no administrator rights and no Python required**. App files are ~92 MB;
+   first launch prepares sample data in a few seconds.
+3. The app opens in a standalone Edge/Chrome `--app` window using its own browser
+   profile. Closing the window stops the local server; relaunch from the
+   shortcut next time.
+4. User data (samples, exports, library index/thumbnails, logs, browser profile)
+   is stored in `%LOCALAPPDATA%\FlexColor Reborn`, not in the program directory.
+
+Silent options:
+
+```powershell
+FlexColor_Reborn_Setup_v1.4.2.exe /S /DIR="D:\Apps\FlexColor Reborn" /NODESKTOP /NOSTARTMENU /NOLAUNCH
+Uninstall.exe /S
+Uninstall.exe /S /PURGE
+```
+
+Uninstall from Start Menu, Windows Settings → Apps, or `Uninstall.exe`. By
+default user data is kept; `/PURGE` or the uninstaller checkbox removes it.
+
+> **SmartScreen:** the installer and executables are local builds without a
+> commercial code-signing certificate. Windows may show "Windows protected your
+> PC"; choose **More info → Run anyway** and verify `SHA256SUMS.txt`.
+
+### Portable editions
+
+- **Single-file portable:** `FlexColor_Reborn_Portable_v1.4.2.exe` — copy
+  anywhere and double-click; extracts to a temp directory on first launch.
+- **Folder portable ZIP:** `FlexColor_Reborn_Portable_v1.4.2.zip` — extract and
+  run `FlexColorReborn.exe`.
+- Both create `FlexColor_Reborn_Data` beside the executable for samples, exports,
+  and logs, and do not write the registry.
+
+## Quick start (source)
+
+Requirements: Windows / macOS / Linux, Python ≥ 3.11, `numpy>=1.26`,
+`Pillow>=10`.
+
+```bash
+git clone https://github.com/zhoumengyang17/FlexColor-Reborn.git
+cd FlexColor-Reborn
+python -m pip install -r requirements.txt
+python -m fcr serve
+```
+
+Open <http://127.0.0.1:8765> (the default command opens the browser
+automatically). On Windows you can also run `run_flexcolor.cmd`
+(`FCR_PORT` changes the port). Optional editable install:
+
+```bash
+python -m pip install -e .
+fcr serve
+```
+
+If `examples/demo_848.fff` is missing, the first launch generates it from
+`assets/demo_scene.jpg` in about two seconds (24.97 MB).
+
+### Importing photos
+
+Use the top command bar: **Import Photos** (multi-select `.fff/.3f/.tif/.tiff`),
+**Import Folder** (recursive), or drag files/folders onto the window. Imported
+photos join the bottom filmstrip and open automatically; settings and the active
+photo persist across restarts.
+
+## CLI
+
+```text
+python -m fcr serve   [--host 127.0.0.1] [--port 8765] [--no-browser]
+python -m fcr info    <file.fff> [--json]
+python -m fcr develop <file.fff> -o out.tif [--preset positive] [--format tif|jpg|png]
+                      [--bits 8|16] [--quality 92] [--dpi 950] [--auto-levels]
+                      [--exposure ±N] [--shadow N] [--highlight N] [--gamma G] [--saturation S]
+                      [--settings settings.json]
+python -m fcr make3f  -i photo.jpg -o out.fff [--preset positive] [--dpi 300] [--max-side 4096] [--title ...] [--mirror]
+python -m fcr scan    [-o out.fff] [--simulate demo|procedural|chart|路径] [--frame 6×4.5|760a:2|35mm|4x5|6x7]
+                      [--dpi 950] [--firmware-dir DIR] [--seed N] [--json]
+python -m fcr firmware [inspect|plan] [dir] [--plan] [--json]
+python -m fcr holders [--json]
+python -m fcr presets [--json]
+python -m fcr doctor
+```
+
+Examples:
+
+```powershell
+python -m fcr info examples\demo_848.fff
+python -m fcr develop examples\demo_848.fff -o out\demo.tif --preset film_look
+python -m fcr develop examples\demo_848.fff -o out\demo.jpg --format jpg --bits 8 --quality 98
+python -m fcr make3f -i assets\demo_scene.jpg -o out\my.fff --dpi 300
+python -m fcr scan --simulate chart --frame 6×6 --dpi 950 -o out\scan_6x6.fff --json
+```
+
+`firmware` only validates user-provided firmware files and generates a download
+plan; it never connects to or writes a device, and no firmware is distributed.
+
+## Tests and verification
+
+```powershell
+python -m unittest discover -s tests -v
+python tools\selftest_core.py
+python tools\selftest_more.py
+python -m fcr doctor
+```
+
+v1.4.2 verification summary:
+
+- **83 unit and API tests** (settings, 3F container, pipeline, density / TIFF
+  input, protocol and firmware, scanner, web API, static UI contracts, themes,
+  library persistence, batch export, JPEG sampling). On a machine with a local
+  firmware directory all 83 pass; a clean public clone reports 82 passed + 1
+  skipped (firmware-specific test auto-skips, other firmware assertions cover the
+  documented degraded path).
+- **63 / 63 real-browser UI smoke checks passed** with no uncaught JS exceptions
+  and 18 UI screenshots (plus 3 installer/uninstaller screenshots).
+- **Windows installer / uninstaller / portable E2E passed**: silent install and
+  uninstall (rc=0), registry metadata `FlexColor Reborn 1.4.2` / `1.4.2`,
+  native dialog ownership/top-most/taskbar dedupe, theme persistence, batch
+  import/auto-levels/export, and single-file portable smoke test.
+- **37-image 16-bit TIFF workflow** (v1.4.0 kernel, unchanged in v1.4.2):
+  37/37 import, 37/37 auto-levels, 37/37 JPEG Q98 4:4:4 export, average 6.96 MB,
+  all output validated.
+
+CI runs the full test suite and CLI smoke test on Windows with Python 3.11 and
+3.13 (see `.github/workflows/ci.yml`).
+
+## Project layout
+
+```text
+FlexColor-Reborn/
+├─ fcr/                  Python package (backend, CLI, web UI assets)
+│  ├─ settings.py         Settings model, defaults, 7 built-in presets
+│  ├─ settings_binary.py  0xB4C5 binary settings and XML payload
+│  ├─ tiffio.py          TIFF / IFD reader and writer
+│  ├─ tiffsource.py      Uncompressed 16-bit linear TIFF input adapter
+│  ├─ threef.py          3F container, gamma-2 encoding, previews/thumbnails
+│  ├─ pipeline.py        14-bit rendering pipeline, LUTs, histogram, packing
+│  ├─ density.py         Cineon density-domain engine and diagnostics
+│  ├─ protocol.py        848 CDB / Sense / firmware header models
+│  ├─ firmware.py        848 firmware validation and block plan
+│  ├─ holders.py         Holder optical-code codec and frame table
+│  ├─ scanner.py         Simulated scanning pipeline
+│  ├─ win_scsi.py        Windows read-only SCSI probe and struct layout
+│  ├─ dialogs.py         Native file/folder dialogs (Win32 + fallback)
+│  ├─ server.py          Local HTTP API and static file serving
+│  ├─ desktop.py         Desktop launcher (single instance, app window)
+│  ├─ cli.py             CLI
+│  └─ web/               index.html, app.css, app.js, favicon.ico
+├─ assets/               Demo image, self-drawn icon, screenshots
+├─ examples/             demo_848.fff and its simulated scan log
+├─ tests/                83 unittest cases
+├─ tools/                Self-tests, UI smoke, icon builder, installer build
+├─ docs/                 Architecture, density principles, compatibility, clean-room
+├─ .github/              CI, issue forms, PR template
+├─ reports/              Dated release-readiness audit reports
+├─ CHANGELOG.md
+├─ CONTRIBUTING.md · CODE_OF_CONDUCT.md · SECURITY.md
+├─ THIRD-PARTY-NOTICES.md
+├─ requirements.txt · pyproject.toml · run_flexcolor.cmd
+└─ LICENSE (MIT)
+```
+
+## Documentation
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — modules, data flow, 3F layout,
+  pipeline order, density engine, 848 workflow, web API and frontend.
+- [docs/DENSITY_PRINCIPLES.md](docs/DENSITY_PRINCIPLES.md) — orange-mask theory,
+  Cineon anchors, formulas, workflow mapping, discussion-derived boundaries,
+  parameter reference, sources and clean-room statement.
+- [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) — implemented, approximated,
+  unimplemented features and known limits.
+- [docs/CLEANROOM.md](docs/CLEANROOM.md) — clean-room sources and boundaries.
+- [CHANGELOG.md](CHANGELOG.md) — version history.
+- [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) ·
+  [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
+
+## Scope and limitations
+
+This is an independent clean-room implementation and is not affiliated with
+Hasselblad / Imacon. Explicitly out of scope:
+
+- Tethered capture, Photoshop 3F plug-in, Windows Shell extension, FCRP service;
+- automatic dust/scratch removal (`ApplyDust` is a no-op here), complete SCSI
+  transport for real scanners (layout and read-only probing only);
+- BigTIFF, 16-bit JPEG/PNG, HEIC; TIFF input is limited to uncompressed baseline
+  16-bit RGB/RGBA (not 8-bit, compressed, `PlanarConfig=2`, or BMP), and TIFF
+  input cannot be saved back as 3F;
+- automatic loading of external 3D LUTs (LogC3 / Cineon10 intermediates can be
+  exported for external grading);
+- real Flextight 848 hardware scanning is **not validated**: the simulator is
+  based on public protocol material and download plans are never executed.
+
+The local HTTP server has no authentication and binds `127.0.0.1` by default;
+do not expose it to untrusted networks. Rendered output is not guaranteed to be
+pixel-identical to other implementations.
+
+## Acknowledgements and license
+
+- Format and protocol details come mainly from the public
+  [narrowstacks/flexdrum](https://github.com/narrowstacks/flexdrum) `docs/re`
+  notes and read-only static observation; density-domain theory follows public
+  Cineon material and community discussion. No third-party GPL code or proprietary
+  assets are included. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+- Source code is released under the [MIT License](LICENSE). `FlexColor`,
+  `Hasselblad`, `Imacon`, and `Flextight` are trademarks of their respective
+  owners, used only to describe compatibility.

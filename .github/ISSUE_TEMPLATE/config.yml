@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全漏洞私下报告
+    url: https://github.com/zhoumengyang17/FlexColor-Reborn/security/advisories/new
+    about: 请勿公开提交安全问题，通过私密 Security Advisory 报告。
+  - name: 发布下载页面
+    url: https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest
+    about: 获取 Windows 安装包、便携版与校验和。

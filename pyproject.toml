@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "flexcolor-reborn"
+version = "1.4.2"
+description = "洁净室重写的 FlexColor 4.8 工作台：3F 读写、14-bit 显影管线、Flextight 848 模拟扫描与本地 Web UI"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "FlexColor Reborn contributors" }]
+dependencies = [
+  "numpy>=1.26",
+  "Pillow>=10.0",
+]
+
+[project.scripts]
+fcr = "fcr.cli:main"
+
+[tool.setuptools]
+packages = ["fcr"]
+
+[tool.setuptools.package-data]
+fcr = ["web/*"]
