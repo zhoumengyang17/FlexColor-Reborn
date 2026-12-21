@@ -2414,7 +2414,7 @@
     const st = state.server || {};
     const app = st.app || {};
     const ver = $('#about-version');
-    if (ver) ver.textContent = 'v' + (app.version || '1.4.0');
+    if (ver && app.version) ver.textContent = 'v' + app.version;
     const fw = state.firmware || {};
     const sm = fw.summary || {};
     const lines = [];

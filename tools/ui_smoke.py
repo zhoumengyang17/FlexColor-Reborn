@@ -26,6 +26,10 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from fcr import __version__  # noqa: E402
+
 EDGE_CANDIDATES = [
     r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
     r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
@@ -357,7 +361,7 @@ class Runner:
               };
             })()""")
             self.check("页面标题正确", info["title"] == "FlexColor Reborn · 3F 显影工作台", info["title"])
-            self.check("界面版本统一为 v4.8.9.1.3", "4.8.9.1.3" in info["footer"], info["footer"])
+            self.check(f"界面版本统一为 v{__version__}", __version__ in info["footer"], info["footer"])
             self.check("经典 FlexColor 主题与命令栏已启用", info["classic"] and not info["modern"]
                        and info["commandbar"] and len(info["cmdButtons"]) == 5
                        and info["panelBg"] == "rgb(240, 240, 240)",
@@ -1008,7 +1012,7 @@ class Runner:
               return {text: m.innerText.replace(/\\s+/g, ' ').trim().slice(0, 260), version: document.querySelector('#about-version').textContent.trim()};
             })()""")
             self.check("关于对话框含洁净室声明", "洁净室" in about["text"] or "clean" in about["text"].lower(), about["text"][:120])
-            self.check("关于对话框显示 v4.8.9.1.3", about["version"] == "v4.8.9.1.3", about["version"])
+            self.check(f"关于对话框显示 v{__version__}", about["version"] == f"v{__version__}", about["version"])
             self.shot(cdp, "05_about.png")
             cdp.js("document.querySelector('#modal-about').querySelector('[data-close]').click()")
 

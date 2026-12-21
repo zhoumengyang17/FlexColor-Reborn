@@ -1769,6 +1769,8 @@ class Handler(BaseHTTPRequestHandler):
         elif target.suffix in (".woff2", ".woff", ".ttf"):
             ctype = "font/" + target.suffix[1:]
         data = target.read_bytes()
+        if rel == "index.html":
+            data = data.decode("utf-8").replace("{{APP_VERSION}}", __version__).encode("utf-8")
         self._send(200, data, ctype)
 
     def do_POST(self) -> None:

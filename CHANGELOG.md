@@ -1,6 +1,23 @@
 # Changelog
 
-历史条目保留当时的 `1.4.x` 内部版本号；自 `4.8.9.1.3` 起，应用与 Release 标签统一使用哈苏原版 FlexColor 4.8.9.1 追加一位的版本线。所有日期为本地日期（UTC+8）。
+历史条目保留当时的 `1.4.x` 内部版本号；自 `4.8.9.1.3` 起，版本号开始使用哈苏原版 FlexColor 追加一位的版本线；自本次平台同步起，Windows 沿用哈苏官方 Windows 最终版 4.8.9.1（`4.8.9.1.3`），macOS 沿用哈苏官方 macOS 最终版 4.8.13（`4.8.13.1`）。所有日期为本地日期（UTC+8）。
+
+## [macOS 4.8.13.1 / Windows 4.8.9.1.3] — 2026-12-21
+
+**分平台版本号同步**：依据哈苏官网 FlexColor 下载目录，Windows 官方最终版为 `4.8.9.1`，macOS 官方最终版为 `4.8.13`。本版按平台分别沿用官方版本线并追加一位：Windows 版 **`4.8.9.1.3`**、macOS 版 **`4.8.13.1`**；GitHub Release 标签 **`v4.8.13.1`**，同一 Release 同时提供 Windows 4.8.9.1.3 与 macOS 4.8.13.1 产物。历史 Release `v4.8.9.1.1`、`v4.8.9.1.2`、`v4.8.9.1.3` 与历史条目保持原样。
+
+### 变更
+
+- `fcr/__init__.py` 新增 `WINDOWS_VERSION` / `MACOS_VERSION` 与 `version_for_platform()`；`__version__` 按运行平台返回对应版本号，界面页脚 / 关于框、CLI、API、桌面日志与窗口标题自动同步。
+- `fcr/server.py` 对首页注入 `{{APP_VERSION}}`；`fcr/web/index.html` 使用平台版本占位符，`app.js` 不再硬编码旧的 `1.4.0` 回退版本。
+- `pyproject.toml` 改为 `dynamic = ["version"]` 并从 `fcr.__version__` 读取；Windows 安装包 / 便携版与 PE 资源保持 `4.8.9.1.3`；macOS 构建脚本、`Info.plist`、DMG / ZIP 文件名使用 `4.8.13.1`。
+- `tests/test_library_modern.py`、`tools/ui_smoke.py`、`tools/macos_smoke.py` 按平台核对版本号；README、英文 README、`docs/ARCHITECTURE.md`、`docs/COMPATIBILITY.md`、`SECURITY.md`、Issue 模板同步双平台版本说明。
+
+### 验证
+
+- Windows 11 本机单元测试 **103 项：101 通过、2 跳过**；真实浏览器 UI 冒烟 **65 / 65 通过**（关于框与页脚显示 `v4.8.9.1.3`，19 张截图）；Windows 安装 / 卸载 / 便携版 E2E 验收通过。
+- macOS arm64 / x64 由 `Build macOS` 工作流构建、ad-hoc 签名与无浏览器冒烟，`Info.plist` 与 `/api/state` 版本均为 `4.8.13.1`。
+- Release 全部附件实际下载核对 SHA-256、ZIP 结构与下载链接。
 
 ## [4.8.9.1.3] — 2026-12-21
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import sys
 import tempfile
 import threading
 import unittest
@@ -13,7 +14,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, JpegImagePlugin
 
-from fcr import __version__
+from fcr import __version__, version_for_platform
 from fcr import server as SRV
 from fcr import tiffio
 from fcr.server import AppState
@@ -104,8 +105,11 @@ class ModernLibraryHttpTests(unittest.TestCase):
     def test_01_initial_state_static_contract_and_version(self):
         status, st = get_json(self.base + "/api/state")
         self.assertEqual(status, 200)
-        self.assertEqual(__version__, "4.8.9.1.3")
-        self.assertEqual(st["app"]["version"], "4.8.9.1.3")
+        expected_version = "4.8.13.1" if sys.platform == "darwin" else "4.8.9.1.3"
+        self.assertEqual(__version__, expected_version)
+        self.assertEqual(st["app"]["version"], expected_version)
+        self.assertEqual(version_for_platform("darwin"), "4.8.13.1")
+        self.assertEqual(version_for_platform("win32"), "4.8.9.1.3")
         self.assertEqual(st["library_count"], 1)
         self.assertEqual(st["active_id"], st["library"][0]["id"])
         self.assertTrue(st["library"][0]["active"])
@@ -118,7 +122,13 @@ class ModernLibraryHttpTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertFalse(prog.get("running"))
 
-        html = (WEB / "index.html").read_text(encoding="utf-8")
+        html_raw = (WEB / "index.html").read_text(encoding="utf-8")
+        self.assertIn("{{APP_VERSION}}", html_raw)
+        status, _ctype, html_bytes = http("GET", self.base + "/")
+        self.assertEqual(status, 200)
+        html = html_bytes.decode("utf-8")
+        self.assertIn(f"FlexColor Reborn {__version__}", html)
+        self.assertNotIn("{{APP_VERSION}}", html)
         css = (WEB / "app.css").read_text(encoding="utf-8")
         js = (WEB / "app.js").read_text(encoding="utf-8")
         # 视觉保持原版 FlexColor / Windows 7 老电脑风格；深色 .modern-ui 主题已移除
@@ -129,7 +139,7 @@ class ModernLibraryHttpTests(unittest.TestCase):
                        'id="btn-batch-export"', 'id="modal-batch-export"', 'id="modal-confirm"',
                        'id="btn-export-top"', 'id="btn-theme-cycle"', 'id="btn-theme-label"',
                        'data-cmd="theme-light"', 'data-cmd="theme-dark"', 'data-cmd="theme-auto"',
-                       'data-theme="light"', 'data-theme-mode="light"', 'v4.8.9.1.3',
+                       'data-theme="light"', 'data-theme-mode="light"', f'v{__version__}',
                        'id="density-pick-gray"', 'id="density-pick-clear-gray"',
                        'id="density-gray-status"', 'id="gray-marker"',
                        'data-density-pick="gray"'):

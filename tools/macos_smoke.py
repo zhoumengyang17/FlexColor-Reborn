@@ -27,6 +27,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from fcr import __version__  # noqa: E402
 
+assert __version__ == "4.8.13.1", f"macOS 版本号异常：{__version__!r}"
+
 
 def fetch(url: str, timeout: float = 5.0) -> bytes:
     with urllib.request.urlopen(url, timeout=timeout) as resp:
