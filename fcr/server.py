@@ -141,6 +141,16 @@ def _stats_from_u8(out8: np.ndarray) -> dict[str, Any]:
 
 THEME_MODES = ("light", "dark", "auto")
 UI_LANGUAGES = ("zh-CN", "zh-TW", "en", "ja", "ar", "fr", "ru", "es")
+LIBRARY_FLAGS = ("", "pick", "reject")
+LIBRARY_COLORS = ("", "red", "yellow", "green", "blue", "purple")
+
+
+def _clamp_rating(value: Any) -> int:
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        return 0
+    return max(0, min(5, n))
 
 
 def system_prefers_dark() -> bool | None:
@@ -322,6 +332,10 @@ class AppState:
                     "file_size": raw.get("file_size"), "added_at": raw.get("added_at"),
                     "thumb_rev": int(raw.get("thumb_rev") or 0),
                     "edited": bool(raw.get("edited")),
+                    "exported": bool(raw.get("exported")),
+                    "rating": _clamp_rating(raw.get("rating")),
+                    "flag": raw.get("flag") if raw.get("flag") in LIBRARY_FLAGS else "",
+                    "color_label": raw.get("color_label") if raw.get("color_label") in LIBRARY_COLORS else "",
                     "settings_list": raw.get("settings_list"),
                 }
                 if any(e["id"] == pid for e in self.library):
@@ -481,7 +495,8 @@ class AppState:
         entry = self._find_entry(pid)
         if entry is None:
             entry = {"id": pid, "path": str(p), "added_at": time.strftime("%Y-%m-%d %H:%M:%S"),
-                     "thumb_rev": 0, "settings_list": None, "edited": False}
+                     "thumb_rev": 0, "settings_list": None, "edited": False,
+                     "exported": False, "rating": 0, "flag": "", "color_label": ""}
             self.library.append(entry)
         entry.update({
             "name": p.name, "path": str(p), "width": info.get("width"), "height": info.get("height"),
@@ -531,7 +546,11 @@ class AppState:
                 "id": pid, "name": e.get("name") or path.name, "path": str(path),
                 "width": e.get("width"), "height": e.get("height"), "dpi": e.get("dpi"),
                 "kind": e.get("kind") or "3f", "file_size": e.get("file_size"),
-                "edited": bool(e.get("edited")), "thumb_rev": int(e.get("thumb_rev") or 0),
+                "edited": bool(e.get("edited")), "exported": bool(e.get("exported")),
+                "rating": _clamp_rating(e.get("rating")),
+                "flag": e.get("flag") if e.get("flag") in LIBRARY_FLAGS else "",
+                "color_label": e.get("color_label") if e.get("color_label") in LIBRARY_COLORS else "",
+                "thumb_rev": int(e.get("thumb_rev") or 0),
                 "thumb_url": f"/api/library/thumb/{pid}?v={int(e.get('thumb_rev') or 0)}",
                 "active": pid == self.active_id, "missing": not path.is_file(),
             })
@@ -766,6 +785,46 @@ class AppState:
             self._save_library(force=True)
         return self.state()
 
+    def mark_library_item(self, item_id: str, *, rating: Any = None, flag: Any = None,
+                          color_label: Any = None) -> dict[str, Any]:
+        """设置图库标记：星级（0–5）、旗标（pick/reject/清除）、色标（red/yellow/green/blue/purple/清除）。"""
+        entry = self._find_entry(item_id)
+        if entry is None:
+            raise ApiError("图库中不存在该照片", 404)
+        changed = False
+        if rating is not None:
+            if isinstance(rating, bool):
+                raise ApiError("星级必须是 0–5 的整数", 400)
+            try:
+                r = int(rating)
+                if isinstance(rating, float) and rating != r:
+                    raise ValueError
+            except (TypeError, ValueError):
+                raise ApiError("星级必须是 0–5 的整数", 400)
+            if r < 0 or r > 5:
+                raise ApiError("星级必须是 0–5 的整数", 400)
+            entry["rating"] = r
+            changed = True
+        if flag is not None:
+            f = str(flag).strip().lower()
+            if f in ("none", "clear", "unflag"):
+                f = ""
+            if f not in LIBRARY_FLAGS:
+                raise ApiError(f"不支持的旗标：{flag}", 400)
+            entry["flag"] = f
+            changed = True
+        if color_label is not None:
+            c = str(color_label).strip().lower()
+            if c in ("none", "clear"):
+                c = ""
+            if c not in LIBRARY_COLORS:
+                raise ApiError(f"不支持的色标：{color_label}", 400)
+            entry["color_label"] = c
+            changed = True
+        if changed:
+            self._save_library(force=True)
+        return self.state()
+
     def _auto_correct_settings(self, raw_preview: np.ndarray, raw_max: int,
                                settings_list: dict[str, Any]) -> dict[str, Any]:
         sl = copy.deepcopy(settings_list)
@@ -937,6 +996,7 @@ class AppState:
                 self.file_info = info
                 self.settings_list = sl
                 r = self.export_image(fmt=fmt, bits=bits, quality=quality, path=str(dest), overwrite=False)
+                entry["exported"] = True
                 results.append({"id": entry["id"], "name": name, "ok": True, "result": r})
                 ok_count += 1
             except Exception as exc:  # noqa: BLE001
@@ -974,20 +1034,33 @@ class AppState:
         st["batch_result"] = summary
         return st
 
-    def reveal_path(self, raw_path: str | None) -> dict[str, Any]:
-        """在系统文件管理器中打开导出目录 / 定位文件。"""
+    def reveal_path(self, raw_path: str | None, select_file: bool = False) -> dict[str, Any]:
+        """在系统文件管理器中打开导出目录 / 定位文件（select_file=True 时选中目标文件）。"""
+        selected = False
         if raw_path and str(raw_path).strip():
             p = Path(str(raw_path).strip().strip('"').strip("'")).expanduser()
             if not p.is_absolute():
                 p = self.root / p
         else:
             p = self.out_dir
-        if p.is_file():
+        target_file = p if (p.is_file() and select_file) else None
+        if p.is_file() and not select_file:
             p = p.parent
-        if not p.is_dir():
-            raise ApiError(f"目录不存在：{p}", 404)
+        if not p.exists():
+            raise ApiError(f"路径不存在：{p}", 404)
         try:
-            if os.name == "nt":
+            if target_file is not None:
+                selected = True
+                if os.name == "nt":
+                    try:
+                        subprocess.Popen(["explorer.exe", "/select,", str(target_file)])
+                    except Exception:  # noqa: BLE001
+                        os.startfile(str(target_file.parent))  # type: ignore[attr-defined]
+                elif sys.platform == "darwin":
+                    subprocess.Popen(["open", "-R", str(target_file)])
+                else:
+                    subprocess.Popen(["xdg-open", str(target_file.parent)])
+            elif os.name == "nt":
                 os.startfile(str(p))  # type: ignore[attr-defined]
             elif sys.platform == "darwin":
                 subprocess.Popen(["open", str(p)])
@@ -995,7 +1068,7 @@ class AppState:
                 subprocess.Popen(["xdg-open", str(p)])
         except Exception as exc:  # noqa: BLE001
             raise ApiError(f"无法打开文件管理器：{exc}", 500)
-        return {"ok": True, "path": str(p)}
+        return {"ok": True, "path": str(target_file or p), "selected": selected}
 
     # ------------------------------------------------------------------
     # 打开文件
@@ -1508,6 +1581,11 @@ class AppState:
             "output_space": out_space,
         }
         self.last_export = result
+        if self.active_id:
+            entry = self._find_entry(self.active_id)
+            if entry is not None and not entry.get("exported"):
+                entry["exported"] = True
+                self._save_library(force=True)
         return result
 
     def save_3f(self, path: str | None = None, overwrite: bool = False) -> dict[str, Any]:
@@ -1946,7 +2024,7 @@ class Handler(BaseHTTPRequestHandler):
                                       overwrite=bool(body.get("overwrite", False)))
             self._json({"ok": True, "result": res})
         elif path == "/api/reveal":
-            self._json(st.reveal_path(body.get("path")))
+            self._json(st.reveal_path(body.get("path"), select_file=bool(body.get("select_file", False))))
         elif path == "/api/library/add":
             paths = body.get("paths")
             if paths is None:
@@ -1960,6 +2038,12 @@ class Handler(BaseHTTPRequestHandler):
             self._json(st.clear_library())
         elif path == "/api/library/move":
             self._json(st.move_library_item(str(body.get("id", "")), int(body.get("direction", 0) or 0)))
+        elif path == "/api/library/mark":
+            self._json(st.mark_library_item(
+                str(body.get("id", "")),
+                rating=body.get("rating") if "rating" in body else None,
+                flag=body.get("flag") if "flag" in body else None,
+                color_label=(body.get("color_label") if "color_label" in body else None)))
         elif path == "/api/library/auto":
             self._json(st.batch_auto(body.get("ids")))
         elif path == "/api/library/export":

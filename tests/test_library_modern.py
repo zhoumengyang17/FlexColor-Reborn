@@ -10,6 +10,7 @@ import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 from PIL import Image, JpegImagePlugin
@@ -105,11 +106,11 @@ class ModernLibraryHttpTests(unittest.TestCase):
     def test_01_initial_state_static_contract_and_version(self):
         status, st = get_json(self.base + "/api/state")
         self.assertEqual(status, 200)
-        expected_version = "4.8.13.5" if sys.platform == "darwin" else "4.8.9.1.6"
+        expected_version = "4.8.13.6" if sys.platform == "darwin" else "4.8.9.1.7"
         self.assertEqual(__version__, expected_version)
         self.assertEqual(st["app"]["version"], expected_version)
-        self.assertEqual(version_for_platform("darwin"), "4.8.13.5")
-        self.assertEqual(version_for_platform("win32"), "4.8.9.1.6")
+        self.assertEqual(version_for_platform("darwin"), "4.8.13.6")
+        self.assertEqual(version_for_platform("win32"), "4.8.9.1.7")
         self.assertEqual(st["library_count"], 1)
         self.assertEqual(st["active_id"], st["library"][0]["id"])
         self.assertTrue(st["library"][0]["active"])
@@ -142,12 +143,23 @@ class ModernLibraryHttpTests(unittest.TestCase):
                        'data-theme="light"', 'data-theme-mode="light"', f'v{__version__}',
                        'id="density-pick-gray"', 'id="density-pick-clear-gray"',
                        'id="density-gray-status"', 'id="gray-marker"',
-                       'data-density-pick="gray"'):
+                       'data-density-pick="gray"',
+                       # 前后对比 / 右键菜单 / 胶片条升级
+                       'id="btn-before"', 'id="compare-bar"', 'data-compare="original"',
+                       'data-compare="split"', 'data-compare="developed"',
+                       'data-cmd="before"', 'data-cmd="split"',
+                       'id="fs-filter"', 'id="fs-sort"', 'id="fs-scroll-left"',
+                       'id="fs-scroll-right"', 'id="ctx-menu"'):
             self.assertIn(marker, html, marker)
         # 经典 Win7/FlexColor 视觉契约：浅灰面板、Aero 蓝标题栏、经典凸起按钮、白底直方图
         for token in ("--face: #f0f0f0", "body.classic-ui #app.app-window",
                       "[hidden] { display: none !important; }", ".commandbar", ".filmstrip",
-                      ".fs-item", "body.desktop-app.classic-ui #app.app-window"):
+                      ".fs-item", "body.desktop-app.classic-ui #app.app-window",
+                      ".compare-bar", ".compare-original", ".compare-btn",
+                      ".ctx-menu", ".ctx-item", ".ctx-row", ".ctx-mark-btns",
+                      ".fs-rating", ".fs-flag", ".fs-exported", ".fs-label-dot",
+                      ".fs-filter-btn", ".fs-sort-wrap",
+                      'html[data-theme="dark"] .ctx-menu', 'html[dir="rtl"] .ctx-item'):
             self.assertIn(token, css, token)
         for legacy_dark in ("body.modern-ui", "--m-bg: #0d0f12", "backdrop-filter: blur(7px)",
                             "rgba(230, 162, 60", "rgb(26, 29, 35)"):
@@ -162,7 +174,13 @@ class ModernLibraryHttpTests(unittest.TestCase):
             self.assertIn(theme_token, css, theme_token)
         for js_token in ("/api/theme", "/api/system-theme", "fcr.themeMode", "cycleThemeMode",
                          "initThemeSystem", "data-theme-mode", "/api/density/gray/clear",
-                         "dataset.densityPick", "densityClearGray", "gray-marker"):
+                         "dataset.densityPick", "densityClearGray", "gray-marker",
+                         "/api/library/mark", "/api/reveal",
+                         "setCompareMode", "beginCompareHold", "endCompareHold",
+                         "openContextMenu", "closeContextMenu", "handleCtxAction", "ctxMarksHtml",
+                         "fsVisibleLibrary", "setFsFilter", "setFsSort", "markLibraryItem",
+                         "scrollFilmstrip",
+                         "e.code === 'Backslash'", "data-ctx-mark"):
             self.assertIn(js_token, js, js_token)
         # 灰点吸管：仪表盘样式、深色覆盖与原理帮助均存在
         self.assertIn(".gray-point-marker", css)
@@ -453,6 +471,89 @@ class ModernLibraryHttpTests(unittest.TestCase):
             post_json(self.base + "/api/theme", {"mode": "light"})
         status, st = get_json(self.base + "/api/state")
         self.assertEqual(st["theme_mode"], "light")
+
+    # ---- 图库标记（星级 / 旗标 / 色标 / 已导出）与文件管理器定位 ----
+    def test_07_library_marks_exported_and_reveal_select(self):
+        st = self._fresh()
+        entry = st["library"][0]
+        eid = entry["id"]
+        self.assertEqual(entry["rating"], 0)
+        self.assertEqual(entry["flag"], "")
+        self.assertEqual(entry["color_label"], "")
+        self.assertFalse(entry["exported"])
+        lib_file = self.root / "out" / "library" / "library.json"
+
+        # 星级 / 旗标 / 色标：每次更新返回完整状态，并持久化到图库索引
+        status, st = post_json(self.base + "/api/library/mark", {"id": eid, "rating": 4})
+        self.assertEqual(status, 200, st)
+        self.assertEqual(next(it for it in st["library"] if it["id"] == eid)["rating"], 4)
+        status, st = post_json(self.base + "/api/library/mark",
+                               {"id": eid, "flag": "pick", "color_label": "green"})
+        self.assertEqual(status, 200, st)
+        mark = next(it for it in st["library"] if it["id"] == eid)
+        self.assertEqual((mark["rating"], mark["flag"], mark["color_label"]), (4, "pick", "green"))
+        disk = json.loads(lib_file.read_text(encoding="utf-8"))
+        disk_item = next(it for it in disk["items"] if it["id"] == eid)
+        self.assertEqual((disk_item["rating"], disk_item["flag"], disk_item["color_label"]),
+                         (4, "pick", "green"))
+        # 模拟重启后标记仍在
+        st2 = AppState(str(self.root))
+        try:
+            st2.open_startup()
+            kept = next(it for it in st2.library if it["id"] == eid)
+            self.assertEqual((kept["rating"], kept["flag"], kept["color_label"]), (4, "pick", "green"))
+        finally:
+            if st2.doc is not None:
+                st2.doc.close()
+
+        # 清除标记：0 星 / unflag / none 归一化为空
+        status, st = post_json(self.base + "/api/library/mark",
+                               {"id": eid, "rating": 0, "flag": "none", "color_label": "clear"})
+        self.assertEqual(status, 200, st)
+        mark = next(it for it in st["library"] if it["id"] == eid)
+        self.assertEqual((mark["rating"], mark["flag"], mark["color_label"]), (0, "", ""))
+
+        # 非法值返回 400 且不改动已保存标记；未知条目返回 404
+        for bad in ({"rating": 6}, {"rating": -1}, {"rating": 2.5}, {"rating": True},
+                    {"flag": "maybe"}, {"color_label": "pink"}):
+            status, err = post_json(self.base + "/api/library/mark", dict({"id": eid}, **bad))
+            self.assertEqual(status, 400, (bad, err))
+            self.assertIn("error", err)
+        status, err = post_json(self.base + "/api/library/mark", {"id": "nope00000000", "rating": 3})
+        self.assertEqual(status, 404, err)
+        status, st = get_json(self.base + "/api/state")
+        mark = next(it for it in st["library"] if it["id"] == eid)
+        self.assertEqual((mark["rating"], mark["flag"], mark["color_label"]), (0, "", ""))
+
+        # 重新标记并单张导出：导出成功后条目自动标记 exported 并写盘
+        status, st = post_json(self.base + "/api/library/mark",
+                               {"id": eid, "rating": 5, "flag": "pick", "color_label": "blue"})
+        self.assertEqual(status, 200, st)
+        out_file = self.root / "single_export.jpg"
+        status, payload = post_json(self.base + "/api/export",
+                                    {"format": "jpg", "quality": 92, "path": str(out_file)})
+        self.assertEqual(status, 200, payload)
+        self.assertTrue(out_file.is_file())
+        status, st = get_json(self.base + "/api/state")
+        mark = next(it for it in st["library"] if it["id"] == eid)
+        self.assertTrue(mark["exported"])
+        self.assertEqual((mark["rating"], mark["flag"], mark["color_label"]), (5, "pick", "blue"))
+        disk = json.loads(lib_file.read_text(encoding="utf-8"))
+        self.assertTrue(next(it for it in disk["items"] if it["id"] == eid)["exported"])
+
+        # 资源管理器定位：select_file=True 走系统文件管理器选中文件，不真的弹出窗口
+        with mock.patch.object(SRV.subprocess, "Popen") as popen:
+            status, rev = post_json(self.base + "/api/reveal",
+                                    {"path": str(out_file), "select_file": True})
+        self.assertEqual(status, 200, rev)
+        self.assertTrue(rev["ok"])
+        self.assertTrue(rev["selected"])
+        self.assertEqual(Path(rev["path"]), out_file)
+        self.assertTrue(popen.called)
+        # 不存在的路径明确 404
+        status, err = post_json(self.base + "/api/reveal",
+                                {"path": str(self.root / "missing_dir"), "select_file": False})
+        self.assertEqual(status, 404, err)
 
 
 class JpegExportQualityTests(unittest.TestCase):

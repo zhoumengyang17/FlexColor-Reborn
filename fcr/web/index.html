@@ -134,6 +134,10 @@
     <rect x="8.3" y="3.7" width="5" height="8.6" fill="#d9c39d"/>
     <path d="M8 2v12" stroke="#111111" stroke-width="1"/>
   </symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24">
+    <path d="M2.5 12s3.6-6.2 9.5-6.2S21.5 12 21.5 12s-3.6 6.2-9.5 6.2S2.5 12 2.5 12z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+    <circle cx="12" cy="12" r="2.7" fill="none" stroke="currentColor" stroke-width="1.8"/>
+  </symbol>
   <symbol id="i-auto" viewBox="0 0 16 16">
     <rect x="1.8" y="1.8" width="12.4" height="12.4" fill="#ffffff" stroke="#7a7a7a" stroke-width=".8"/>
     <path d="M4.3 12.2 7.7 3.8h.9l3.4 8.4h-1.7l-.7-1.9H6.4l-.7 1.9zm3-3.3h2.1l-1-2.8z" fill="#c62828"/>
@@ -278,6 +282,8 @@
         <button type="button" class="menu-item" data-cmd="zoom-out" data-need-file><span>缩小</span></button>
         <div class="menu-sep"></div>
         <button type="button" class="menu-item" data-cmd="grid-toggle" data-need-file><span>显示 / 隐藏裁切虚线</span></button>
+        <button type="button" class="menu-item" data-cmd="before" data-need-file><span>前后对比：查看原片 / 成片</span><span class="mi-key">\</span></button>
+        <button type="button" class="menu-item" data-cmd="split" data-need-file><span>分屏对比（左原片 / 右成片）</span></button>
         <div class="menu-sep"></div>
         <button type="button" class="menu-item" data-cmd="tab-tone"><span>直方图工具窗</span></button>
         <button type="button" class="menu-item" data-cmd="tab-curves"><span>渐变曲线工具窗</span></button>
@@ -493,7 +499,10 @@
               <svg class="ico" width="16" height="16"><use href="#i-zoom-in"/></svg>
             </button>
           </div>
-          <button type="button" class="btn wide requires-file active" id="btn-split" title="分屏对比：左侧原片 / 右侧成片">
+          <button type="button" class="btn wide requires-file" id="btn-before" title="查看未调整的原片（点击切换；按住 \ 键临时查看）">
+            <svg class="ico" width="15" height="15"><use href="#i-eye"/></svg><span>查看原片</span>
+          </button>
+          <button type="button" class="btn wide requires-file active" id="btn-split" title="分屏对比：左侧原片 / 右侧成片（按住 \ 键临时查看原片）">
             <svg class="ico" width="15" height="15"><use href="#i-split"/></svg><span>分屏对比</span>
           </button>
         </div>
@@ -515,6 +524,11 @@
               <img id="img-original" class="layer original-layer" alt="未校正原片" draggable="false">
               <span class="img-tag raw-tag">原片（未校正）</span>
               <span class="img-tag dev-tag">成片（当前设置）</span>
+              <div class="compare-bar" id="compare-bar" role="group" aria-label="前后对比">
+                <button type="button" class="compare-btn" data-compare="original" title="只看未调整原片（按住 \ 键临时查看）">原片</button>
+                <button type="button" class="compare-btn" data-compare="split" title="左侧原片 / 右侧成片分屏对比">分屏</button>
+                <button type="button" class="compare-btn active" data-compare="developed" title="只看当前设置成片">成片</button>
+              </div>
               <div class="split-handle" id="split-handle" role="slider" aria-label="分屏对比位置" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" tabindex="0">
                 <div class="split-knob">
                   <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4 2.6 8 6 12M10 4l3.4 4-3.4 4"/></svg>
@@ -549,10 +563,16 @@
     <!-- ============ 底部图库胶片条 ============ -->
     <section class="filmstrip" id="filmstrip" aria-label="照片图库">
       <div class="fs-head">
-        <div class="fs-title">
+        <div class="fs-title" title="快捷键：P 留用 / X 排除 / U 清除旗标；0–5 星级；6–9 红黄绿蓝色标；\ 按住查看原片">
           <svg class="ico" width="15" height="15"><use href="#i-image"/></svg>
           <span>图库</span>
           <span class="fs-count" id="fs-count">0 张</span>
+        </div>
+        <div class="fs-filter" id="fs-filter" role="group" aria-label="筛选图库">
+          <button type="button" class="fs-filter-btn active" data-filter="all" title="显示图库中的全部照片">全部</button>
+          <button type="button" class="fs-filter-btn" data-filter="edited" title="只显示有独立调整的照片">已调整</button>
+          <button type="button" class="fs-filter-btn" data-filter="pick" title="只显示旗标为留用（P）的照片">留用</button>
+          <button type="button" class="fs-filter-btn" data-filter="exported" title="只显示已经导出过的照片">已导出</button>
         </div>
         <div class="fs-progress hidden" id="fs-progress" role="status" aria-live="polite">
           <span class="fs-spinner" aria-hidden="true"></span>
@@ -561,6 +581,17 @@
           <span class="fs-progress-pct" id="fs-progress-pct">0%</span>
         </div>
         <div class="fs-tools">
+          <button type="button" class="fs-tool icon-only" id="fs-scroll-left" title="向左滚动缩略图" aria-label="向左滚动缩略图">‹</button>
+          <button type="button" class="fs-tool icon-only" id="fs-scroll-right" title="向右滚动缩略图" aria-label="向右滚动缩略图">›</button>
+          <label class="fs-sort-wrap" title="图库缩略图显示顺序">
+            <span>排序</span>
+            <select id="fs-sort" class="fs-sort" aria-label="图库缩略图排序">
+              <option value="order">图库顺序</option>
+              <option value="name">文件名</option>
+              <option value="rating">星级优先</option>
+              <option value="edited">已调整优先</option>
+            </select>
+          </label>
           <button type="button" class="fs-tool" id="fs-import-more" title="继续导入照片（Ctrl+O）">
             <svg class="ico" width="14" height="14"><use href="#i-plus-image"/></svg><span>添加照片</span>
           </button>
@@ -1541,6 +1572,7 @@
   </div>
 </div>
 
+<div class="ctx-menu hidden" id="ctx-menu" role="menu" aria-label="图像与图库菜单"></div>
 <div class="toast-root" id="toast-root" aria-live="polite"></div>
 <script src="/static/i18n-data.js"></script>
 <script src="/static/i18n.js"></script>

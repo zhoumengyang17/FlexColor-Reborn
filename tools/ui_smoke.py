@@ -984,6 +984,152 @@ class Runner:
             time.sleep(0.4)
             self.shot(cdp, "16_library.png")
 
+            # 7b) 前后对比：原片 / 分屏 / 成片三态 + 按住 \ 临时查看原片
+            compare0 = cdp.js("""(() => {
+              const q = s => document.querySelector(s);
+              q('.compare-btn[data-compare="original"]').click();
+              return {
+                cls: q('#canvas-wrap').className,
+                origDisplay: getComputedStyle(q('#img-original')).display,
+                origClip: getComputedStyle(q('#img-original')).clipPath,
+                active: q('.compare-btn.active')?.dataset.compare || '',
+                beforeLabel: q('#btn-before span')?.textContent.trim() || '',
+              };
+            })()""")
+            self.wait_js(cdp, "document.querySelector('#img-original').naturalWidth > 0")
+            self.check("前后对比：切换原片为全幅未调整预览",
+                       "compare-original" in compare0["cls"] and compare0["origDisplay"] != "none"
+                       and compare0["origClip"] in ("none", "") and compare0["active"] == "original"
+                       and compare0["beforeLabel"] == "查看成片", compare0)
+            self.shot(cdp, "17_compare_original.png")
+            cdp.js("document.querySelector('.compare-btn[data-compare=\"developed\"]').click()")
+            hold_on = cdp.js("""(() => {
+              document.dispatchEvent(new KeyboardEvent('keydown', {code:'Backslash', bubbles:true}));
+              return document.querySelector('#canvas-wrap').classList.contains('compare-original');
+            })()""")
+            hold_off = cdp.js("""(() => {
+              document.dispatchEvent(new KeyboardEvent('keyup', {code:'Backslash', bubbles:true}));
+              const c = document.querySelector('#canvas-wrap');
+              return {orig: c.classList.contains('compare-original'),
+                      active: document.querySelector('.compare-btn.active')?.dataset.compare || ''};
+            })()""")
+            self.check("按住 \\ 临时查看原片，松开恢复原对比模式",
+                       bool(hold_on) and not hold_off["orig"] and hold_off["active"] == "developed", hold_off)
+            split_ui = cdp.js("""(() => {
+              document.querySelector('.compare-btn[data-compare="split"]').click();
+              const c = document.querySelector('#canvas-wrap');
+              return {noSplit: c.classList.contains('no-split'),
+                      splitActive: document.querySelector('#btn-split').classList.contains('active'),
+                      handle: getComputedStyle(document.querySelector('#split-handle')).display};
+            })()""")
+            self.check("分屏模式恢复左侧原片 / 右侧成片与可拖拽分割线",
+                       not split_ui["noSplit"] and split_ui["splitActive"] and split_ui["handle"] != "none", split_ui)
+            cdp.js("document.querySelector('.compare-btn[data-compare=\"developed\"]').click()")
+
+            # 7c) 图像右键菜单（Camera Raw / Photoshop 风格 + 经典 Win7 菜单）
+            ctx_ui = cdp.js("""(() => {
+              const img = document.querySelector('#img-developed');
+              const r = img.getBoundingClientRect();
+              const ev = new MouseEvent('contextmenu', {bubbles:true, cancelable:true,
+                clientX: Math.round(r.left + r.width * 0.55), clientY: Math.round(r.top + r.height * 0.45)});
+              img.dispatchEvent(ev);
+              const m = document.querySelector('#ctx-menu');
+              const mr = m.getBoundingClientRect();
+              return {
+                prevented: ev.defaultPrevented,
+                open: !m.classList.contains('hidden'),
+                items: [...m.querySelectorAll('.ctx-item')].map(x => x.textContent.trim()),
+                rows: m.querySelectorAll('.ctx-row').length,
+                inView: mr.left >= 0 && mr.top >= 0 && mr.right <= window.innerWidth + 1 && mr.bottom <= window.innerHeight + 1,
+                rect: [mr.left, mr.top, mr.width, mr.height],
+              };
+            })()""")
+            self.check("图片右键弹出经典样式上下文菜单（缩放/对比/导出/标记）",
+                       ctx_ui["prevented"] and ctx_ui["open"] and ctx_ui["rows"] == 3 and ctx_ui["inView"]
+                       and any("适应窗口" in s for s in ctx_ui["items"])
+                       and any("查看原片（未调整）" in s for s in ctx_ui["items"])
+                       and any("导出当前照片…" in s for s in ctx_ui["items"]),
+                       {**ctx_ui, "items": ctx_ui["items"][:9]})
+            self.shot(cdp, "17_context_menu_canvas.png")
+            cdp.js("document.querySelector('#ctx-menu .ctx-stars .ctx-mini[data-value=\"4\"]').click()")
+            active_id = self.get_state().get("active_id")
+            self.wait_state(lambda s: next((it for it in s.get("library", []) if it.get("id") == active_id), {}).get("rating") == 4)
+            cdp.js("document.querySelector('#fs-filter button[data-filter=\"all\"]').click()")
+            self.wait_js(cdp, "document.querySelector('#ctx-menu').classList.contains('hidden') && document.querySelectorAll('#filmstrip-track .fs-item.active .fs-star.on').length === 4")
+            self.check("右键菜单星级直接写入图库并同步缩略图", True, "demo rating=4")
+
+            thumb_ctx = cdp.js("""(() => {
+              const items = [...document.querySelectorAll('#filmstrip-track .fs-item')];
+              const other = items.find(el => !el.classList.contains('active'));
+              const ev = new MouseEvent('contextmenu', {bubbles:true, cancelable:true, clientX: 520, clientY: 900});
+              other.dispatchEvent(ev);
+              const m = document.querySelector('#ctx-menu');
+              const openBtn = m.querySelector('[data-ctx-act="open"]');
+              const res = {
+                prevented: ev.defaultPrevented,
+                open: !m.classList.contains('hidden'),
+                hasOpen: !!openBtn && !openBtn.disabled,
+                hasRemove: !!m.querySelector('[data-ctx-act="remove"]'),
+                rows: m.querySelectorAll('.ctx-row').length,
+              };
+              document.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true}));
+              res.closedAfterEsc = m.classList.contains('hidden');
+              return res;
+            })()""")
+            self.check("缩略图右键菜单支持打开/标记/移除，Esc 可关闭",
+                       thumb_ctx["prevented"] and thumb_ctx["open"] and thumb_ctx["hasOpen"]
+                       and thumb_ctx["hasRemove"] and thumb_ctx["rows"] == 3 and thumb_ctx["closedAfterEsc"], thumb_ctx)
+
+            # 7d) 像素蛋糕式胶片条：卡片、星级、旗标、色标、筛选、排序
+            cdp.js("document.querySelector('#filmstrip-track .fs-item.active .fs-star[data-star=\"5\"]').click()")
+            self.wait_state(lambda s: next((it for it in s.get("library", []) if it.get("id") == active_id), {}).get("rating") == 5)
+            self.wait_js(cdp, "document.querySelectorAll('#filmstrip-track .fs-item.active .fs-star.on').length === 5")
+            cdp.js("document.dispatchEvent(new KeyboardEvent('keydown', {key:'p', bubbles:true}))")
+            self.wait_state(lambda s: next((it for it in s.get("library", []) if it.get("id") == active_id), {}).get("flag") == "pick")
+            cdp.js("document.dispatchEvent(new KeyboardEvent('keydown', {key:'7', bubbles:true}))")
+            self.wait_state(lambda s: next((it for it in s.get("library", []) if it.get("id") == active_id), {}).get("color_label") == "yellow")
+            self.wait_js(cdp, "!!document.querySelector('#filmstrip-track .fs-item.active .fs-flag.pick') && document.querySelector('#filmstrip-track .fs-item.active').dataset.color === 'yellow'")
+            film_ui = cdp.js("""(() => {
+              const active = document.querySelector('#filmstrip-track .fs-item.active');
+              const thumb = active.querySelector('.fs-thumb').getBoundingClientRect();
+              const star = active.querySelector('.fs-star');
+              const dot = active.querySelector('.fs-label-dot');
+              return {
+                cards: document.querySelectorAll('#filmstrip-track .fs-item').length,
+                starsPerCard: active.querySelectorAll('.fs-star').length,
+                starsOn: active.querySelectorAll('.fs-star.on').length,
+                thumbW: Math.round(thumb.width), thumbH: Math.round(thumb.height),
+                flag: active.querySelector('.fs-flag.pick')?.textContent.trim() || '',
+                color: active.dataset.color || '',
+                dotVisible: getComputedStyle(dot).display !== 'none',
+                starSize: parseFloat(getComputedStyle(star).fontSize || '0'),
+                filterBtns: document.querySelectorAll('#fs-filter .fs-filter-btn').length,
+                sortOptions: document.querySelectorAll('#fs-sort option').length,
+                scrollBtns: !!document.querySelector('#fs-scroll-left') && !!document.querySelector('#fs-scroll-right'),
+              };
+            })()""")
+            self.check("胶片条已升级为像素蛋糕式卡片（大缩略图/五星/旗标/色标/筛选/排序）",
+                       film_ui["cards"] == 2 and film_ui["starsPerCard"] == 5 and film_ui["starsOn"] == 5
+                       and film_ui["thumbW"] >= 100 and film_ui["thumbH"] >= 64
+                       and film_ui["flag"] == "⚑" and film_ui["color"] == "yellow" and film_ui["dotVisible"]
+                       and film_ui["filterBtns"] == 4 and film_ui["sortOptions"] == 4 and film_ui["scrollBtns"],
+                       film_ui)
+            cdp.js("document.querySelector('#fs-filter button[data-filter=\"pick\"]').click()")
+            pick_ui = cdp.js("""(() => ({
+              shown: document.querySelectorAll('#filmstrip-track .fs-item').length,
+              names: [...document.querySelectorAll('#filmstrip-track .fs-item .fs-name')].map(x => x.textContent.trim()),
+            }))()""")
+            self.check("胶片条「留用」筛选只显示留用照片", pick_ui["shown"] == 1 and pick_ui["names"] == ["demo_848.fff"], pick_ui)
+            self.shot(cdp, "17_filmstrip_marks.png")
+            sort_ui = cdp.js("""(() => {
+              document.querySelector('#fs-filter button[data-filter="all"]').click();
+              const sel = document.querySelector('#fs-sort');
+              sel.value = 'name'; sel.dispatchEvent(new Event('change', {bubbles:true}));
+              return {shown: document.querySelectorAll('#filmstrip-track .fs-item').length, value: sel.value};
+            })()""")
+            self.check("胶片条排序（文件名）与筛选恢复全部", sort_ui["shown"] == 2 and sort_ui["value"] == "name", sort_ui)
+            cdp.js("(() => { const s=document.querySelector('#fs-sort'); s.value='order'; s.dispatchEvent(new Event('change',{bubbles:true})); })()")
+
             # 8a) 批量自动校正（点击工具栏按钮，等待进度轮询完成）
             cdp.js("document.querySelector('#btn-batch-auto').click()")
             time.sleep(0.25)
@@ -1089,6 +1235,12 @@ class Runner:
                        and "2 张" in batch_done["text"] and "4:4:4" in batch_done["text"],
                        f"{batch_done['text'][:160]} · files={[(p.name, p.stat().st_size) for p in batch_files]} · sizes={_sizes}")
             self.shot(cdp, "18_batch_export_result.png")
+            self.wait_js(cdp, "document.querySelectorAll('#filmstrip-track .fs-item .fs-exported').length === 2")
+            st_exp = self.get_state()
+            self.check("导出完成后图库与缩略图显示「已导出」徽标",
+                       all(it.get("exported") for it in st_exp.get("library") or [])
+                       and cdp.js("document.querySelectorAll('#filmstrip-track .fs-item .fs-exported').length") == 2,
+                       [it.get("exported") for it in st_exp.get("library") or []])
             cdp.js("document.querySelector('#batch-close-btn').click()")
             self.wait_js(cdp, "document.querySelector('#modal-batch-export').classList.contains('hidden')")
 

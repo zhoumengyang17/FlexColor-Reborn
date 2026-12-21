@@ -62,6 +62,12 @@
     grid: true,
     split: false,
     splitPct: 50,
+    compareMode: 'developed',
+    compareHoldActive: false,
+    compareHoldPrev: null,
+    fsFilter: 'all',
+    fsSort: 'order',
+    ctxTarget: null,
     activeTab: 'tone',
     activeChannel: 0,
     curve: { interior: [], dragIndex: -1, hoverIndex: -1, geom: null },
@@ -1382,16 +1388,54 @@
     if (handle) handle.setAttribute('aria-valuenow', String(Math.round(state.splitPct)));
   }
 
-  function setSplitEnabled(on) {
-    state.split = !!on;
+  const COMPARE_MODES = ['developed', 'split', 'original'];
+
+  function setCompareMode(mode) {
+    const m = COMPARE_MODES.includes(mode) ? mode : 'developed';
+    state.compareMode = m;
+    state.split = m === 'split';
     const wrap = $('#canvas-wrap');
-    if (wrap) wrap.classList.toggle('no-split', !state.split);
-    const btn = $('#btn-split');
-    if (btn) btn.classList.toggle('active', state.split);
-    if (state.split && state.file) {
+    if (wrap) {
+      wrap.classList.toggle('no-split', m !== 'split');
+      wrap.classList.toggle('compare-original', m === 'original');
+    }
+    const splitBtn = $('#btn-split');
+    if (splitBtn) splitBtn.classList.toggle('active', m === 'split');
+    const beforeBtn = $('#btn-before');
+    if (beforeBtn) {
+      beforeBtn.classList.toggle('active', m === 'original');
+      const lbl = beforeBtn.querySelector('span');
+      if (lbl) lbl.textContent = m === 'original' ? '查看成片' : '查看原片';
+      beforeBtn.setAttribute('aria-pressed', m === 'original' ? 'true' : 'false');
+    }
+    $$('.compare-btn').forEach((b) => {
+      const on = b.dataset.compare === m;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    if (m !== 'developed' && state.file) {
       const orig = $('#img-original');
       if (orig && !orig.getAttribute('src')) loadRawPreview();
     }
+  }
+
+  function setSplitEnabled(on) {
+    setCompareMode(on ? 'split' : 'developed');
+  }
+
+  function beginCompareHold() {
+    if (!state.file || state.compareHoldActive) return;
+    state.compareHoldActive = true;
+    state.compareHoldPrev = state.compareMode;
+    setCompareMode('original');
+  }
+
+  function endCompareHold() {
+    if (!state.compareHoldActive) return;
+    state.compareHoldActive = false;
+    const prev = state.compareHoldPrev || 'developed';
+    state.compareHoldPrev = null;
+    setCompareMode(prev);
   }
 
   function updateStageInfo() {
@@ -1869,6 +1913,68 @@
     if (impFolder) impFolder.disabled = state.actionBusy || state.batch.running;
   }
 
+  const FS_FILTERS = ['all', 'edited', 'pick', 'exported'];
+  const FS_SORTS = ['order', 'name', 'rating', 'edited'];
+  const FS_COLORS = ['red', 'yellow', 'green', 'blue', 'purple'];
+
+  function fsVisibleLibrary() {
+    let lib = (state.library || []).slice();
+    if (state.fsFilter === 'edited') lib = lib.filter((it) => !!it.edited);
+    else if (state.fsFilter === 'pick') lib = lib.filter((it) => it.flag === 'pick');
+    else if (state.fsFilter === 'exported') lib = lib.filter((it) => !!it.exported);
+    if (state.fsSort === 'name') {
+      lib.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { numeric: true, sensitivity: 'base' }));
+    } else if (state.fsSort === 'rating') {
+      lib.sort((a, b) => (Number(b.rating) || 0) - (Number(a.rating) || 0));
+    } else if (state.fsSort === 'edited') {
+      lib.sort((a, b) => Number(!!b.edited) - Number(!!a.edited));
+    }
+    return lib;
+  }
+
+  function setFsFilter(filter) {
+    const f = FS_FILTERS.includes(filter) ? filter : 'all';
+    state.fsFilter = f;
+    state._lastFsActive = null;
+    $$('#fs-filter .fs-filter-btn').forEach((b) => {
+      const on = b.dataset.filter === f;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    renderFilmstrip();
+    const track = $('#filmstrip-track');
+    if (track) track.scrollLeft = 0;
+  }
+
+  function setFsSort(sort) {
+    state.fsSort = FS_SORTS.includes(sort) ? sort : 'order';
+    const sel = $('#fs-sort');
+    if (sel) sel.value = state.fsSort;
+    state._lastFsActive = null;
+    renderFilmstrip();
+  }
+
+  function scrollFilmstrip(dir) {
+    const track = $('#filmstrip-track');
+    if (!track) return;
+    const delta = Math.max(230, Math.round(track.clientWidth * 0.72));
+    track.scrollLeft += dir > 0 ? delta : -delta;
+  }
+
+  async function markLibraryItem(id, patch) {
+    if (!id || state.actionBusy || state.batch.running) return;
+    closeContextMenu();
+    try {
+      const st = await apiPost('/api/library/mark', Object.assign({ id }, patch || {}));
+      state.library = Array.isArray(st.library) ? st.library : state.library;
+      if (st.active_id !== undefined) state.activeId = st.active_id || null;
+      renderLibraryUi();
+    } catch (err) {
+      toast(err.message || '保存图库标记失败', 'error', 4200);
+      flashError('保存图库标记失败');
+    }
+  }
+
   function renderFilmstrip() {
     const track = $('#filmstrip-track');
     const empty = $('#filmstrip-empty');
@@ -1878,26 +1984,64 @@
     if (count) count.textContent = `${lib.length} 张`;
     if (empty) empty.classList.toggle('hidden', lib.length > 0);
     track.classList.toggle('hidden', lib.length === 0);
-    track.innerHTML = lib.map((it) => {
-      const badge = kindLabel(it.kind);
-      const dims = (it.width && it.height) ? `${it.width}×${it.height}` : '';
-      const edited = it.edited ? '<span class="fs-edited" title="有独立调整"></span>' : '';
-      const thumb = it.missing
-        ? '<div class="fs-missing">源文件缺失</div>'
-        : `<img src="${escapeHtml(it.thumb_url || '')}" alt="" loading="lazy" draggable="false">`;
-      return `<div class="fs-item${it.active ? ' active' : ''}${it.missing ? ' missing' : ''}${it.edited ? ' edited' : ''}" role="listitem" tabindex="0" data-id="${escapeHtml(it.id)}" title="${escapeHtml(it.path || it.name)}">
-        <div class="fs-thumb">
-          ${thumb}
-          <span class="fs-badge">${badge}</span>
-          ${edited}
-          <button type="button" class="fs-remove" data-remove="${escapeHtml(it.id)}" title="从图库移除（不删除源文件）" aria-label="从图库移除 ${escapeHtml(it.name)}">
-            <svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true"><use href="#i-x"/></svg>
-          </button>
-        </div>
-        <div class="fs-name">${escapeHtml(it.name || '')}</div>
-        <div class="fs-sub">${escapeHtml(dims)}${it.edited ? ' · 已调整' : ''}${it.missing ? ' · 缺失' : ''}</div>
-      </div>`;
-    }).join('');
+    $$('#fs-filter .fs-filter-btn').forEach((b) => {
+      const on = b.dataset.filter === state.fsFilter;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    const sortSel = $('#fs-sort');
+    if (sortSel && sortSel.value !== state.fsSort) sortSel.value = state.fsSort;
+
+    const visible = fsVisibleLibrary();
+    const keepScroll = track.scrollLeft;
+    if (!lib.length) {
+      track.innerHTML = '';
+    } else if (!visible.length) {
+      track.innerHTML = '<div class="fs-track-empty"><span>当前筛选条件下没有照片</span><button type="button" data-fs-show-all>显示全部</button></div>';
+    } else {
+      track.innerHTML = visible.map((it) => {
+        const badge = kindLabel(it.kind);
+        const dims = (it.width && it.height) ? `${it.width}×${it.height}` : '';
+        const rating = clamp(Number(it.rating) || 0, 0, 5);
+        const color = FS_COLORS.includes(it.color_label) ? it.color_label : '';
+        const flag = (it.flag === 'pick' || it.flag === 'reject') ? it.flag : '';
+        const flags = [];
+        if (flag === 'pick') flags.push('<span class="fs-flag pick" title="留用">⚑</span>');
+        else if (flag === 'reject') flags.push('<span class="fs-flag reject" title="排除">✕</span>');
+        if (it.edited) flags.push('<span class="fs-edited" title="有独立调整"></span>');
+        const flagsHtml = flags.length ? `<span class="fs-flags">${flags.join('')}</span>` : '';
+        const exported = it.exported ? '<span class="fs-exported" title="已导出">已导出</span>' : '';
+        const thumb = it.missing
+          ? '<div class="fs-missing">源文件缺失</div>'
+          : `<img src="${escapeHtml(it.thumb_url || '')}" alt="" loading="lazy" draggable="false">`;
+        const stars = [1, 2, 3, 4, 5].map((n) =>
+          `<span class="fs-star${n <= rating ? ' on' : ''}" data-star="${n}" title="设为 ${n} 星">★</span>`).join('');
+        const subBits = [];
+        if (it.edited) subBits.push('已调整');
+        if (it.exported) subBits.push('已导出');
+        if (it.missing) subBits.push('缺失');
+        const sub = `${dims}${subBits.length ? (dims ? ' · ' : '') + subBits.join(' · ') : ''}`;
+        const cls = `fs-item${it.active ? ' active' : ''}${it.missing ? ' missing' : ''}${it.edited ? ' edited' : ''}${flag ? ' flagged' : ''}`;
+        return `<div class="${cls}" role="listitem" tabindex="0" data-id="${escapeHtml(it.id)}" data-color="${escapeHtml(color)}" title="${escapeHtml(it.path || it.name)}">
+          <div class="fs-thumb">
+            ${thumb}
+            <span class="fs-badge">${badge}</span>
+            ${flagsHtml}
+            ${exported}
+            <button type="button" class="fs-remove" data-remove="${escapeHtml(it.id)}" title="从图库移除（不删除源文件）" aria-label="从图库移除 ${escapeHtml(it.name)}">
+              <svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true"><use href="#i-x"/></svg>
+            </button>
+          </div>
+          <div class="fs-rating" role="group" aria-label="星级">${stars}</div>
+          <div class="fs-name-row">
+            <span class="fs-label-dot" title="色标"></span>
+            <div class="fs-name">${escapeHtml(it.name || '')}</div>
+          </div>
+          <div class="fs-sub">${escapeHtml(sub)}</div>
+        </div>`;
+      }).join('');
+    }
+    track.scrollLeft = keepScroll;
     track.querySelectorAll('.fs-thumb img').forEach((img) => {
       img.addEventListener('error', () => {
         img.style.display = 'none';
@@ -1918,6 +2062,12 @@
           libraryRemove(rm.dataset.remove);
           return;
         }
+        const star = e.target.closest('.fs-star');
+        if (star) {
+          e.stopPropagation();
+          markLibraryItem(el.dataset.id, { rating: Number(star.dataset.star) || 0 });
+          return;
+        }
         librarySwitch(el.dataset.id);
       });
       el.addEventListener('keydown', (e) => {
@@ -1934,6 +2084,159 @@
       if (el) setTimeout(() => { try { el.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); } catch (e) { /* ignore */ } }, 30);
     }
     state._lastFsActive = activeId || null;
+  }
+
+  // ---------- 右键菜单（Photoshop / Camera Raw 风格；经典 Win7 外观） ----------
+  function ctxItem(act, label, opts = {}) {
+    const key = opts.key ? `<span class="ctx-key">${escapeHtml(opts.key)}</span>` : '';
+    return `<button type="button" class="ctx-item${opts.checked ? ' checked' : ''}" role="menuitem" data-ctx-act="${act}" title="${escapeHtml(label)}"${opts.disabled ? ' disabled' : ''}><span class="ctx-check">✓</span><span class="ctx-label">${escapeHtml(label)}</span>${key}</button>`;
+  }
+
+  function ctxMarksHtml(entry) {
+    const rating = clamp(Number(entry.rating) || 0, 0, 5);
+    const flag = (entry.flag === 'pick' || entry.flag === 'reject') ? entry.flag : '';
+    const color = FS_COLORS.includes(entry.color_label) ? entry.color_label : '';
+    const stars = [1, 2, 3, 4, 5].map((n) => {
+      const cls = `ctx-mini${n <= rating ? ' on' : ''}${n === rating ? ' selected' : ''}`;
+      return `<button type="button" class="${cls}" data-ctx-mark="rating" data-value="${n}" title="设为 ${n} 星" aria-label="设为 ${n} 星">★</button>`;
+    }).join('');
+    const flagBtn = (value, cls, label, title) =>
+      `<button type="button" class="ctx-mini ${cls}${flag === value ? ' selected' : ''}" data-ctx-mark="flag" data-value="${value}" title="${title}" aria-label="${title}">${label}</button>`;
+    const colorNames = { red: '红色标', yellow: '黄色标', green: '绿色标', blue: '蓝色标', purple: '紫色标' };
+    const colors = `<button type="button" class="ctx-mini ctx-color${color === '' ? ' selected' : ''}" data-ctx-mark="color_label" data-value="" data-color="none" title="清除色标" aria-label="清除色标">∅</button>` +
+      FS_COLORS.map((c) => `<button type="button" class="ctx-mini ctx-color${color === c ? ' selected' : ''}" data-ctx-mark="color_label" data-value="${c}" data-color="${c}" title="${colorNames[c]}" aria-label="${colorNames[c]}"></button>`).join('');
+    return `<div class="ctx-row"><span class="ctx-row-label">星级</span><span class="ctx-mark-btns ctx-stars" role="group" aria-label="星级">${stars}</span></div>` +
+      `<div class="ctx-row"><span class="ctx-row-label">旗标</span><span class="ctx-mark-btns" role="group" aria-label="旗标">${flagBtn('pick', 'ctx-flag pick', '⚑', '留用（P）')}${flagBtn('reject', 'ctx-flag reject', '✕', '排除（X）')}${flagBtn('', 'ctx-flag clear', '∅', '清除旗标（U）')}</span></div>` +
+      `<div class="ctx-row"><span class="ctx-row-label">色标</span><span class="ctx-mark-btns" role="group" aria-label="色标">${colors}</span></div>`;
+  }
+
+  function closeContextMenu() {
+    const menu = $('#ctx-menu');
+    if (!menu) return;
+    if (!menu.classList.contains('hidden')) {
+      menu.classList.add('hidden');
+      menu.innerHTML = '';
+    }
+    state.ctxTarget = null;
+  }
+
+  function openContextMenu(kind, x, y, target) {
+    const modalOpen = $$('.modal-backdrop').some((m) => !m.classList.contains('hidden'));
+    if (modalOpen || state.batch.running) return;
+    const menu = $('#ctx-menu');
+    if (!menu) return;
+    closeMenus();
+    closeContextMenu();
+    let t;
+    if (kind === 'thumb') {
+      if (!target) return;
+      t = { kind: 'thumb', id: target.id, path: target.path || '', name: target.name || '' };
+    } else {
+      if (!state.file) return;
+      const active = (state.library || []).find((x) => x.id === state.activeId) || null;
+      t = { kind: 'canvas', id: active ? active.id : (state.activeId || null), path: state.file.path || (active && active.path) || '', name: state.file.name || '' };
+    }
+    if (!t.path) return;
+    state.ctxTarget = t;
+    const entry = t.id ? ((state.library || []).find((x) => x.id === t.id) || null) : null;
+    let html = '';
+    if (kind === 'canvas') {
+      const mode = state.compareMode;
+      html += ctxItem('fit', '适应窗口', { checked: state.zoom === 'fit' });
+      html += ctxItem('actual', '实际像素 100%', { checked: state.zoom === 'actual' && Math.abs((state.zoomFactor || 1) - 1) < 0.001 });
+      html += ctxItem('zoom-in', '放大');
+      html += ctxItem('zoom-out', '缩小');
+      html += '<div class="ctx-sep"></div>';
+      html += ctxItem('compare-original', '查看原片（未调整）', { checked: mode === 'original', key: '\\' });
+      html += ctxItem('compare-split', '分屏对比（左原片 / 右成片）', { checked: mode === 'split' });
+      html += ctxItem('compare-developed', '查看成片（当前设置）', { checked: mode === 'developed' });
+      html += '<div class="ctx-sep"></div>';
+      html += ctxItem('autolevels', '自动色阶 / 自动去色罩');
+      html += ctxItem('reset', '重置为原设置');
+      html += '<div class="ctx-sep"></div>';
+      html += ctxItem('export', '导出当前照片…', { key: 'Ctrl+E' });
+      html += ctxItem('save3f', '另存为 3F…', { key: 'Ctrl+S' });
+    } else {
+      html += ctxItem('open', '打开此照片', { disabled: !!(entry && entry.active) });
+      html += ctxItem('batch-export', '批量导出图库…');
+    }
+    html += '<div class="ctx-sep"></div>';
+    if (entry) html += ctxMarksHtml(entry);
+    html += ctxItem('reveal', '在资源管理器中显示');
+    html += ctxItem('copy-path', '复制文件路径');
+    if (kind === 'thumb') {
+      html += '<div class="ctx-sep"></div>';
+      html += ctxItem('remove', '从图库移除');
+    }
+    menu.innerHTML = html;
+    menu.classList.remove('hidden');
+    menu.style.left = '0px';
+    menu.style.top = '0px';
+    const r = menu.getBoundingClientRect();
+    const vw = window.innerWidth || document.documentElement.clientWidth || 1280;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 800;
+    const left = Math.min(Math.max(4, x), Math.max(4, vw - r.width - 6));
+    const top = Math.min(Math.max(4, y), Math.max(4, vh - r.height - 6));
+    menu.style.left = Math.round(left) + 'px';
+    menu.style.top = Math.round(top) + 'px';
+  }
+
+  async function copyTextToClipboard(text) {
+    if (!text) return false;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch (e) { /* fall through to legacy copy */ }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      ta.style.top = '0px';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  async function handleCtxAction(act) {
+    const t = state.ctxTarget;
+    if (!t) return;
+    closeContextMenu();
+    if (act === 'fit') return setZoom('fit');
+    if (act === 'actual') return setZoom('actual', 1);
+    if (act === 'zoom-in') return zoomBy(1.25);
+    if (act === 'zoom-out') return zoomBy(0.8);
+    if (act === 'compare-original') return setCompareMode('original');
+    if (act === 'compare-split') return setCompareMode('split');
+    if (act === 'compare-developed') return setCompareMode('developed');
+    if (act === 'autolevels') return runAutoLevels();
+    if (act === 'reset') return runReset();
+    if (act === 'export') return runExport();
+    if (act === 'save3f') return runSave3f();
+    if (act === 'open') return librarySwitch(t.id);
+    if (act === 'batch-export') return openBatchExportModal();
+    if (act === 'remove') return libraryRemove(t.id);
+    if (act === 'reveal') {
+      try {
+        await apiPost('/api/reveal', { path: t.path, select_file: true });
+        toast('已在文件管理器中定位文件', 'ok', 2200);
+      } catch (err) {
+        toast(err.message || '无法打开文件管理器', 'error', 4200);
+      }
+      return;
+    }
+    if (act === 'copy-path') {
+      const ok = await copyTextToClipboard(t.path);
+      toast(ok ? '已复制文件路径' : '复制文件路径失败', ok ? 'ok' : 'error', 2200);
+    }
   }
 
   async function librarySwitch(id) {
@@ -3021,7 +3324,8 @@
     if (cmd === 'zoom-in') return zoomBy(1.25);
     if (cmd === 'zoom-out') return zoomBy(0.8);
     if (cmd === 'grid-toggle') return toggleGrid();
-    if (cmd === 'split') { if (state.file) setSplitEnabled(!state.split); return; }
+    if (cmd === 'split') { if (state.file) setCompareMode(state.compareMode === 'split' ? 'developed' : 'split'); return; }
+    if (cmd === 'before') { if (state.file) setCompareMode(state.compareMode === 'original' ? 'developed' : 'original'); return; }
     if (cmd === 'fw-scan') return runFirmwareScan();
     if (cmd === 'hw-probe') return runHardwareProbe();
     if (!state.file) { toast('请先导入并选择一张照片（3F 或 16-bit TIFF）', 'warn', 2200); return; }
@@ -3142,7 +3446,25 @@
       });
     });
     document.addEventListener('keydown', (e) => {
+      const ctxMenu = $('#ctx-menu');
+      if (ctxMenu && !ctxMenu.classList.contains('hidden')) {
+        if (e.key === 'Escape') { e.preventDefault(); closeContextMenu(); return; }
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+          const btns = $$('#ctx-menu button:not(:disabled)');
+          if (btns.length) {
+            e.preventDefault();
+            let idx = btns.indexOf(document.activeElement);
+            if (e.key === 'Home') idx = 0;
+            else if (e.key === 'End') idx = btns.length - 1;
+            else if (e.key === 'ArrowDown') idx = (idx + 1) % btns.length;
+            else idx = idx <= 0 ? btns.length - 1 : idx - 1;
+            try { btns[idx].focus({ preventScroll: true }); } catch (err) { btns[idx].focus(); }
+          }
+          return;
+        }
+      }
       if (e.key === 'Escape') {
+        closeContextMenu();
         closeMenus();
         if (state.grayDrag && state.grayDrag.active) { e.preventDefault(); cancelGrayDrag(); return; }
         if (state.densityPicker) { cancelDensityPicker(); return; }
@@ -3159,8 +3481,29 @@
       const typing = tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA';
       const modalOpen = $$('.modal-backdrop').some((m) => !m.classList.contains('hidden'));
       if (!modalOpen && !typing && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        if (e.code === 'Backslash' || e.key === '\\') {
+          if (state.file) {
+            e.preventDefault();
+            if (!e.repeat) beginCompareHold();
+          }
+          return;
+        }
         if (e.key === 'ArrowLeft') { e.preventDefault(); navigateLibrary(-1); return; }
         if (e.key === 'ArrowRight') { e.preventDefault(); navigateLibrary(1); return; }
+        const active = state.file && state.activeId ? (state.library || []).find((x) => x.id === state.activeId) : null;
+        if (active) {
+          const k = e.key.toLowerCase();
+          if (k === 'p') { e.preventDefault(); markLibraryItem(active.id, { flag: active.flag === 'pick' ? '' : 'pick' }); return; }
+          if (k === 'x') { e.preventDefault(); markLibraryItem(active.id, { flag: active.flag === 'reject' ? '' : 'reject' }); return; }
+          if (k === 'u') { e.preventDefault(); if (active.flag) markLibraryItem(active.id, { flag: '' }); return; }
+          if (/^[0-5]$/.test(e.key)) { e.preventDefault(); markLibraryItem(active.id, { rating: Number(e.key) }); return; }
+          if (/^[6-9]$/.test(e.key)) {
+            e.preventDefault();
+            const color = { '6': 'red', '7': 'yellow', '8': 'green', '9': 'blue' }[e.key];
+            markLibraryItem(active.id, { color_label: color });
+            return;
+          }
+        }
       }
       if (!modalOpen && !typing && ((IS_MAC && e.metaKey && !e.ctrlKey && !e.altKey) || (!IS_MAC && e.ctrlKey && !e.altKey && !e.metaKey))) {
         const k = e.key.toLowerCase();
@@ -3168,6 +3511,9 @@
         else if (k === 's' && state.file) { e.preventDefault(); runSave3f(); }
         else if (k === 'e' && state.file) { e.preventDefault(); runExport(); }
       }
+    });
+    document.addEventListener('keyup', (e) => {
+      if (e.code === 'Backslash' || e.key === '\\') endCompareHold();
     });
 
     // 导入路径 / 浏览 / 文件夹 / 上传
@@ -3322,8 +3668,61 @@
     $$('#zoom-seg button').forEach((b) => b.addEventListener('click', () => setZoom(b.dataset.zoom === 'fit' ? 'fit' : 'actual', 1)));
     $('#btn-zoom-in').addEventListener('click', () => zoomBy(1.25));
     $('#btn-zoom-out').addEventListener('click', () => zoomBy(0.8));
-    $('#btn-split').addEventListener('click', () => { if (state.file) setSplitEnabled(!state.split); });
-    setSplitEnabled(state.split);
+    $('#btn-split').addEventListener('click', () => { if (state.file) setCompareMode(state.compareMode === 'split' ? 'developed' : 'split'); });
+    $('#btn-before')?.addEventListener('click', () => { if (state.file) setCompareMode(state.compareMode === 'original' ? 'developed' : 'original'); });
+    $$('.compare-btn').forEach((b) => b.addEventListener('click', () => { if (state.file) setCompareMode(b.dataset.compare); }));
+    setCompareMode(state.compareMode);
+
+    // 胶片条筛选 / 排序 / 滚动 / 右键菜单
+    $$('#fs-filter .fs-filter-btn').forEach((b) => b.addEventListener('click', () => setFsFilter(b.dataset.filter)));
+    $('#fs-sort')?.addEventListener('change', (e) => setFsSort(e.target.value));
+    $('#fs-scroll-left')?.addEventListener('click', () => scrollFilmstrip(-1));
+    $('#fs-scroll-right')?.addEventListener('click', () => scrollFilmstrip(1));
+    $('#filmstrip-track')?.addEventListener('click', (e) => {
+      const reset = e.target.closest('[data-fs-show-all]');
+      if (reset) setFsFilter('all');
+    });
+    $('#filmstrip-track')?.addEventListener('contextmenu', (e) => {
+      const item = e.target.closest('.fs-item');
+      if (!item) return;
+      e.preventDefault();
+      const entry = (state.library || []).find((x) => x.id === item.dataset.id);
+      if (entry) openContextMenu('thumb', e.clientX, e.clientY, entry);
+    });
+    $('#canvas-wrap')?.addEventListener('contextmenu', (e) => {
+      if (!state.file) return;
+      e.preventDefault();
+      openContextMenu('canvas', e.clientX, e.clientY, null);
+    });
+    $('#ctx-menu')?.addEventListener('click', (e) => {
+      const mark = e.target.closest('[data-ctx-mark]');
+      if (mark) {
+        e.preventDefault();
+        e.stopPropagation();
+        const t = state.ctxTarget;
+        if (!t || !t.id) return;
+        const kind = mark.dataset.ctxMark;
+        const val = mark.dataset.value;
+        closeContextMenu();
+        if (kind === 'rating') markLibraryItem(t.id, { rating: Number(val) || 0 });
+        else if (kind === 'flag') markLibraryItem(t.id, { flag: val });
+        else if (kind === 'color_label') markLibraryItem(t.id, { color_label: val });
+        return;
+      }
+      const item = e.target.closest('[data-ctx-act]');
+      if (item && !item.disabled) {
+        e.preventDefault();
+        e.stopPropagation();
+        handleCtxAction(item.dataset.ctxAct);
+      }
+    });
+    document.addEventListener('mousedown', (e) => {
+      const menu = $('#ctx-menu');
+      if (menu && !menu.classList.contains('hidden') && !e.target.closest('#ctx-menu')) closeContextMenu();
+    });
+    window.addEventListener('resize', closeContextMenu);
+    window.addEventListener('blur', () => { closeContextMenu(); endCompareHold(); });
+    window.addEventListener('scroll', closeContextMenu, true);
     const gridWrap = $('#canvas-wrap');
     if (gridWrap) gridWrap.classList.toggle('crop-off', !state.grid);
     const gridBtn = $('#btn-grid');

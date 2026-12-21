@@ -110,7 +110,7 @@
 | 图库与批量任务 | ✅ | 图库条目 id=`sha1(normcase resolved path)[:12]`；文件夹递归导入上限 5000；移除/清空只改索引不删源文件；批量导出重名自动加 `_2`、`_3` 不覆盖；批量任务串行执行，期间可经无锁 `/api/progress` 查询进度 |
 | 并发 | ✅ | `ThreadingHTTPServer` + `RLock`，操作串行；没有多用户/多会话隔离 |
 | 超大 3F（>1 亿像素）的内存占用 | ⚠️ | 交互打开只取轻量预览（IFD2 / IFD0 抽样），不载入整幅 raw；导出/另存 3F 时才懒加载整幅 raw 并缓存（uint16，2 字节/样本），1.2 亿像素约 0.7 GB，全分辨率显影/导出可能另占数 GB 内存 |
-| Windows / macOS / Linux | ✅ | 模拟器、3F、显影、Web、CLI 全平台；macOS 提供 arm64 / x64 原生 `.app` / `.dmg` / `.zip` 安装包（macOS 4.8.13.5，最低 macOS 11.0；Windows 4.8.9.1.6，Release v4.8.13.5）：`fcr/desktop.py` 使用 `~/Library/Application Support/FlexColor Reborn` 与 POSIX 文件锁，`fcr/dialogs.py` 用 `osascript` 原生多选文件/文件夹，系统主题读取 `defaults read -g AppleInterfaceStyle`，快捷键 ⌘O/⌘S/⌘E；ad-hoc 签名，首次打开需右键打开或移除 quarantine；`win_scsi.py` 实机 SCSI 传输仅 Windows |
+| Windows / macOS / Linux | ✅ | 模拟器、3F、显影、Web、CLI 全平台；macOS 提供 arm64 / x64 原生 `.app` / `.dmg` / `.zip` 安装包（macOS 4.8.13.6，最低 macOS 11.0；Windows 4.8.9.1.7，Release v4.8.13.6）：`fcr/desktop.py` 使用 `~/Library/Application Support/FlexColor Reborn` 与 POSIX 文件锁，`fcr/dialogs.py` 用 `osascript` 原生多选文件/文件夹，系统主题读取 `defaults read -g AppleInterfaceStyle`，快捷键 ⌘O/⌘S/⌘E；ad-hoc 签名，首次打开需右键打开或移除 quarantine；`win_scsi.py` 实机 SCSI 传输仅 Windows |
 | 在 Windows 上以中文路径工作 | ✅ | 全链路 `pathlib` + UTF-8；实测中文与含空格路径正常 |
 
 ## 5. 已实测环境与结果
@@ -122,13 +122,15 @@
 - **CLI 冒烟**：`info`、`develop`（16-bit TIFF、JPEG、PNG）、`make3f`、`scan --simulate chart`、`firmware --plan`、`doctor` 全部通过。
 - **内置示例**：`examples/demo_848.fff` 为 2244×1683 · 950 dpi · 6×4.5 · take 3 · 24.97 MB（26,183,813 B），由 `assets/demo_scene.jpg` 模拟扫描生成。
 
-### 5.1 macOS 4.8.13.5 / Windows 4.8.9.1.6 验证（当前）
+### 5.1 macOS 4.8.13.6 / Windows 4.8.9.1.7 验证（当前）
 
-- **平台版本号**：`version_for_platform("win32") == "4.8.9.1.6"`、`version_for_platform("darwin") == "4.8.13.5"`；`fcr.__version__`、界面页脚 / 关于框、CLI、API 与各自平台安装包一致。
-- **新增 16-bit PNG**：`fcr/pngio.py` 按 PNG 规范写出大端 16-bit RGB / 灰度样本（IHDR bit_depth=16、color_type=2/0）、sRGB ICC（iCCP）与 DPI（pHYs）；单张、批量与 CLI 导出均支持 PNG 8 / 16-bit，JPEG 仍固定 8-bit 并在界面提示改选 TIFF / PNG。
-- **Windows 11 本机**：`pytest tests` → **109 passed, 2 skipped**（新增 `tests/test_png16.py` 3 项与 `tests/test_web.py` PNG 16-bit RGB / 灰度 API 检查）；真实浏览器 UI 冒烟 `tools/ui_smoke.py` **69 / 69 通过**（19 张当前 `4.8.9.1.6` 截图，新增「批量导出 PNG 支持 16-bit、切回 JPEG 自动回到 8-bit」检查）；`node --check` 通过 `i18n.js`、`i18n-data.js`、`app.js`；无头 Edge 八语言 E2E 输出 `E2E OK`；CLI 实测 `--format png --bits 8` 4.75 MB → `--bits 16` 17.90 MB，IHDR 位深 16、RGB。
-- **Windows 产物（4.8.9.1.6）**：重新构建 `FlexColor_Reborn_Setup_v4.8.9.1.6.exe`、`FlexColor_Reborn_Portable_v4.8.9.1.6.exe` / `.zip`；单文件便携版与静默安装后的安装版实测 `/api/state` 版本 `4.8.9.1.6`，通过 `/api/export` 导出 PNG 16-bit 并校验 IHDR `bit_depth=16 / color_type=2`，静默卸载清理干净。
-- **macOS 真实构建（4.8.13.5）**：由 GitHub Actions `Build macOS` 工作流在 `macos-latest`（arm64）与 `macos-15-intel`（x64）上构建、ad-hoc 签名、`tools/macos_smoke.py` 验证 `/api/state` 与 `Info.plist` 版本 `4.8.13.5`、`LSMinimumSystemVersion=11.0`；结论与 SHA-256 以 Release `v4.8.13.5` 的 `SHA256SUMS.txt` 与 CI 运行记录为准。
+- **平台版本号**：`version_for_platform("win32") == "4.8.9.1.7"`、`version_for_platform("darwin") == "4.8.13.6"`；`fcr.__version__`、界面页脚 / 关于框、CLI、API 与各自平台安装包一致。
+- **三项新功能**：调色前后对比（画布顶部「原片 / 分屏 / 成片」三段对比条、左栏「查看原片 / 分屏对比」、「查看」菜单、按住 `\` 临时看未调整原片、松开恢复）；Camera Raw 风格右键菜单（画布：适应窗口 / 100% / 放大缩小、查看原片 / 分屏 / 成片、自动色阶 / 自动去色罩、重置、导出当前照片、另存 3F、0–5 星、留用 / 排除旗标、五色色标与清除、在资源管理器中显示、复制文件路径；缩略图另含打开、批量导出、从图库移除）；像素蛋糕式胶片条（卡片五星星级 / 旗标 / 色标圆点 / 已调整 / 已导出徽标、全部 / 已调整 / 留用 / 已导出筛选、图库顺序 / 文件名 / 星级优先 / 已调整优先排序、左右滚动、快捷键 P/X/U/0–5/6–9/`\`）。界面保持经典 FlexColor / Windows 7 外观与深色 / 浅色 / 自适应主题。
+- **后端与持久化**：`library.json` 条目新增 `rating`（0–5）、`flag`（`"" / pick / reject`）、`color_label`（`"" / red / yellow / green / blue / purple`）、`exported`（bool）；`POST /api/library/mark` 校验并持久化标记（2.5、6、-1、`true`、非法旗标 / 色标返回 400，未知 id 返回 404）；单张与批量导出成功后自动将对应条目置为 `exported=true`；`POST /api/reveal` 在 `select_file=true` 时 Windows 调用 `explorer.exe /select`、macOS 调用 `open -R`。
+- **Windows 11 本机**：`pytest tests` → **110 passed, 2 skipped**（112 项；`tests/test_library_modern.py` 8 项，新增 `test_07_library_marks_exported_and_reveal_select` 覆盖标记持久化 / 清除归一化 / 非法值 / 导出联动 / 资源管理器定位）；真实浏览器 UI 冒烟 `tools/ui_smoke.py` **79 / 79 通过**，无未捕获 JS 异常，22 张当前 `4.8.9.1.7` 界面截图（含前后对比、画布右键菜单、胶片条标记与筛选、批量导出已导出徽标；连同 3 张安装 / 卸载向导截图共 25 张）；`node --check` 通过 `i18n.js`、`i18n-data.js`、`app.js`。
+- **八语言与 RTL**：无头 Edge 八语言 E2E 输出 `E2E OK`；`i18n-data.js` 为 7 个目标语言 × 1004 条 strings + 13 个 blocks；1600 / 1360 px 宽度下俄语、阿拉伯语、法语界面检查胶片栏头部无溢出、画布右键菜单全部在视口内，阿拉伯语 RTL 镜像正常；右键菜单固定 272 px，长标签省略并以 `∅` 表示清除旗标 / 色标，法语、阿语标记行不溢出。
+- **Windows 产物（4.8.9.1.7）**：重新构建 `FlexColor_Reborn_Setup_v4.8.9.1.7.exe`、`FlexColor_Reborn_Portable_v4.8.9.1.7.exe` / `.zip`；单文件便携版与静默安装后的安装版实测 `/api/state` 版本 `4.8.9.1.7`，验证新标记接口、前后对比 / 右键菜单 / 胶片条静态资源与静默卸载清理。
+- **macOS 真实构建（4.8.13.6）**：由 GitHub Actions `Build macOS` 工作流在 `macos-latest`（arm64）与 `macos-15-intel`（x64）上构建、ad-hoc 签名、`tools/macos_smoke.py` 验证 `/api/state` 与 `Info.plist` 版本 `4.8.13.6`、`LSMinimumSystemVersion=11.0`；结论与 SHA-256 以 Release `v4.8.13.6` 的 `SHA256SUMS.txt` 与 CI 运行记录为准。
 
 ### 5.2 macOS 4.8.13.4 / Windows 4.8.9.1.5 验证（历史）
 

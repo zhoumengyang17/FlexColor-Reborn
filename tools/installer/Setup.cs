@@ -14,12 +14,12 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("FlexColor Reborn 安装向导")]
-[assembly: AssemblyDescription("FlexColor Reborn 4.8.9.1.6 本地安装程序")]
+[assembly: AssemblyDescription("FlexColor Reborn 4.8.9.1.7 本地安装程序")]
 [assembly: AssemblyProduct("FlexColor Reborn")]
 [assembly: AssemblyCompany("FlexColor Reborn (Clean-room)")]
-[assembly: AssemblyInformationalVersion("4.8.9.1.6")]
+[assembly: AssemblyInformationalVersion("4.8.9.1.7")]
 [assembly: AssemblyVersion("4.8.9.1")]
-[assembly: AssemblyFileVersion("4.8.9.1.6")]
+[assembly: AssemblyFileVersion("4.8.9.1.7")]
 
 namespace FlexColorSetup
 {
@@ -57,7 +57,7 @@ namespace FlexColorSetup
     public static class SetupEngine
     {
         public const string AppName = "FlexColor Reborn";
-        public const string Version = "4.8.9.1.6";
+        public const string Version = "4.8.9.1.7";
         public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\FlexColorReborn";
         public const string AppPathsKey = @"Software\Microsoft\Windows\CurrentVersion\App Paths\FlexColorReborn.exe";
 
@@ -812,9 +812,9 @@ namespace FlexColorSetup
             string shortcuts = "";
             if (desktop) { shortcuts += "桌面快捷方式"; }
             if (startMenu) { shortcuts += (shortcuts.Length > 0 ? "、" : "") + "开始菜单快捷方式"; }
-            if (shortcuts.Length == 0) { shortcuts = "未创建快捷方式"; }
-            lblFinishInfo.Text = "已释放约 " + mb + " MB 文件。\r\n" + shortcuts +
-                                 "已创建，并已在系统「应用和功能」中注册卸载入口。\r\n\r\n" +
+            string shortcutsLine = shortcuts.Length == 0 ? "未创建快捷方式。" : (shortcuts + "已创建。");
+            lblFinishInfo.Text = "已释放约 " + mb + " MB 文件。\r\n" + shortcutsLine +
+                                 "\r\n已在系统「应用和功能」中注册卸载入口。\r\n\r\n" +
                                  "首次启动会在当前用户目录准备示例文件，不修改系统 Python 环境。";
             chkFinishLaunch.Visible = autoLaunch;
             chkFinishLaunch.Checked = autoLaunch;

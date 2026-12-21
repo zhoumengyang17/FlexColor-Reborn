@@ -13,7 +13,7 @@ body:
     attributes:
       label: 版本
       description: 应用内版本或 Release 标签
-      placeholder: "例如 Windows: v4.8.9.1.6 / macOS: v4.8.13.5"
+      placeholder: "例如 Windows: v4.8.9.1.7 / macOS: v4.8.13.6"
     validations:
       required: true
   - type: input

@@ -1,6 +1,27 @@
 # Changelog
 
-历史条目保留当时的 `1.4.x` 内部版本号；自 `4.8.9.1.3` 起，版本号开始使用哈苏原版 FlexColor 追加一位的版本线；Windows 沿用哈苏官方 Windows 最终版 4.8.9.1，macOS 沿用哈苏官方 macOS 最终版 4.8.13。当前版本为 Windows **`4.8.9.1.6`** / macOS **`4.8.13.5`**（Release **`v4.8.13.5`**）。所有日期为本地日期（UTC+8）。
+历史条目保留当时的 `1.4.x` 内部版本号；自 `4.8.9.1.3` 起，版本号开始使用哈苏原版 FlexColor 追加一位的版本线；Windows 沿用哈苏官方 Windows 最终版 4.8.9.1，macOS 沿用哈苏官方 macOS 最终版 4.8.13。当前版本为 Windows **`4.8.9.1.7`** / macOS **`4.8.13.6`**（Release **`v4.8.13.6`**）。所有日期为本地日期（UTC+8）。
+
+## [macOS 4.8.13.6 / Windows 4.8.9.1.7] — 2026-12-22
+
+**前后对比 · Camera Raw 风格右键菜单 · 像素蛋糕式胶片条**：按「保留原版哈苏 FlexColor 4.8 / Windows 7 经典老电脑外观，只现代化使用逻辑」的约定，新增三项工作流功能。调研阶段参考了 GitHub `sneas/img-comparison-slider`（885 stars）的前后对比交互、Adobe Camera Raw 预览区与 Filmstrip 右键菜单、像素蛋糕帮助中心底部缩略图区以及 Lightroom Classic Filmstrip 的工作流；未引入外部代码或素材，全部以零依赖原生 JS / CSS 按经典 Win7 控件样式实现。Windows 版递增至 **`4.8.9.1.7`**、macOS 版递增至 **`4.8.13.6`**，GitHub Release 标签 **`v4.8.13.6`**。
+
+### 新增与改进
+
+- **调色前后对比**：`fcr/web/index.html` 画布顶部新增 `#compare-bar` 三段对比条「原片 / 分屏 / 成片」，左栏保留并强化「查看原片 / 分屏对比」切换；「查看」菜单新增 `before` / `split` 命令。`fcr/web/app.js` 新增 `setCompareMode` 与 `beginCompareHold` / `endCompareHold`：原片使用 `/api/raw_preview.jpg` 未校正预览，分屏视图左原片右成片；按住 `\` 临时看原片全幅、松开恢复此前模式。对比仅改变预览，不写回调色参数或图库数据。
+- **Camera Raw 风格右键菜单**：新增 `#ctx-menu` 经典 Win7 弹出菜单，画布右键提供适应窗口 / 实际像素 100% / 放大 / 缩小、查看原片 / 分屏对比 / 查看成片、自动色阶 / 自动去色罩、重置为原设置、导出当前照片、另存为 3F、0–5 星、留用 / 排除旗标、五色色标与清除、在资源管理器中显示、复制文件路径；缩略图右键提供打开、批量导出、同一套星级 / 旗标 / 色标、定位文件、复制路径与从图库移除（不删源文件）。菜单使用 `openContextMenu` / `closeContextMenu` / `handleCtxAction`，打开时夹紧到视口内，关闭 / 缩放 / 滚动 / 失焦自动收起；点击菜单项前先关闭菜单，避免快捷键改标记后旧菜单残留。
+- **像素蛋糕式胶片条**：`renderFilmstrip` 升级为卡片式缩略图，显示可点击五星星级、留用 / 排除旗标、五色色标圆点、已调整徽标与已导出徽标；头部新增「全部 / 已调整 / 留用 / 已导出」筛选（`fsVisibleLibrary` / `setFsFilter`）、「图库顺序 / 文件名 / 星级优先 / 已调整优先」排序（`setFsSort`）与左右滚动按钮（`scrollFilmstrip`）。快捷键新增 `P` 留用、`X` 排除、`U` 清除旗标、`0–5` 星级、`6–9` 色标（`6` 清除）、按住 `\` 看原片；窗口尺寸变化、失焦、滚动时自动收起右键菜单。
+- **图库标记持久化与导出联动**：`fcr/server.py` 图库条目新增 `rating`（0–5）、`flag`（`"" / pick / reject`）、`color_label`（`"" / red / yellow / green / blue / purple`）、`exported`（bool），`_load_library` / `_upsert_entry` / `_library_public` 读写这些字段并保持 schema 1；新增 `mark_library_item` 与 `POST /api/library/mark`，严格校验星级为 0–5 整数（2.5、6、-1、`true` 均返回 400）、旗标 / 色标限定枚举，未知条目返回 404，清除归一化为空串；单张导出与批量导出成功后自动将对应条目标记为 `exported=true` 并落盘。`reveal_path` 增加 `select_file` 参数，`/api/reveal` 传 `select_file=true` 时 Windows 使用 `explorer.exe /select, <file>`、macOS 使用 `open -R`。
+- **八语言与 RTL 同步**：`build_catalog.py` 新增约 75 条对比、右键菜单、胶片条与快捷键文案的 zh-TW / en / ja / ar / fr / ru / es 人工翻译并重建 `i18n-data.js`（7 个目标语言 × 1004 条 strings + 13 个 blocks）；阿拉伯语 RTL 下胶片条、对比控件与右键菜单镜像适配。修复多语言长文案溢出：`.ctx-menu` 固定 `width: 272px` 并限制 `max-width: calc(100vw - 8px)`，菜单项加 `title` 防截断丢失；标记行标签 `flex:1 1 auto; min-width:0` 省略，清除旗标 / 色标按钮改用通用符号 `∅`（保留翻译后的 `title` 与 `aria-label`），解决法语 / 阿语标记行溢出与控件重叠；胶片栏头部响应式断点调整为 1500px。
+- **测试**：`tests/test_library_modern.py` 扩展静态契约 token（对比控件、胶片条筛选 / 排序 / 滚动、右键菜单、新 API 与快捷键）并新增 `test_07_library_marks_exported_and_reveal_select`，覆盖初始字段、标记写入与持久化、清除归一化、非法值 400、未知 id 404、导出自动 `exported=true` 落盘、`/api/reveal` `select_file=true` 调用系统命令；`tools/ui_smoke.py` 新增 10 项检查与「批量导出后两张缩略图均出现 `.fs-exported` 徽标且服务端 `exported=True`」断言。
+
+### 测试与验证
+
+- **单元测试**：Windows 11 本机 `pytest tests` → **110 passed, 2 skipped**（112 项）；`tests/test_library_modern.py` 8 项全部通过；`node --check` 通过 `app.js`、`i18n.js`、`i18n-data.js`。
+- **真实浏览器 UI 冒烟**：`tools/ui_smoke.py` → **79 / 79 通过**，无未捕获 JS 异常，22 张当前 `4.8.9.1.7` 界面截图（含 `17_compare_original.png`、`17_context_menu_canvas.png`、`17_filmstrip_marks.png`）；`assets/screenshots/` 共 25 张（另 3 张为更新后的安装 / 完成 / 卸载向导截图）。
+- **多语言与布局**：无头 Edge 八语言 E2E 输出 `E2E OK`；1600 / 1360 px 宽度下俄语、阿拉伯语、法语界面检查胶片栏头部无溢出、右键菜单位于视口内（272×407 px）且标记行不截断、不重叠，阿拉伯语 RTL 镜像正常。
+- **Windows 产物**：重新构建 `FlexColor_Reborn_Setup_v4.8.9.1.7.exe`、`FlexColor_Reborn_Portable_v4.8.9.1.7.exe`、`FlexColor_Reborn_Portable_v4.8.9.1.7.zip`；静默安装版与单文件便携版实测 `/api/state` 版本 `4.8.9.1.7`、新标记接口和三项新功能资源正常，静默卸载清理干净。macOS arm64 / x64 由 `Build macOS` 工作流构建、签名与冒烟；Release 全部附件实际下载校验 SHA-256、ZIP 结构与下载链接。
+- **版本号同步**：`fcr/__init__.py`、`tools/version_info.txt`、`tools/installer/Setup.cs`、`Uninstall.cs`、`tools/build_macos.py`、`tools/macos_smoke.py`、`tests/test_library_modern.py`、Issue 模板、README（中英）、`SECURITY.md`、`docs/ARCHITECTURE.md`、`docs/COMPATIBILITY.md` 与当前版本条目同步更新；历史 Release 条目保持原样。
 
 ## [macOS 4.8.13.5 / Windows 4.8.9.1.6] — 2026-12-22
 
