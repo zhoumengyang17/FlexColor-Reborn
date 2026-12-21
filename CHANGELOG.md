@@ -19,6 +19,10 @@
 - **CI（`.github/workflows/build-macos.yml`，新增）**：矩阵 `macos-latest`（arm64）与 `macos-15-intel`（x64）；安装依赖与 `pyinstaller==6.22.3`，运行全量单元测试，调用 `tools/build_macos.py --arch <arch>`，运行 `tools/macos_smoke.py`，检查 `file` / `lipo -archs` / `codesign --verify`、用 `ditto -x -k` 解压 zip 再次验签、`hdiutil imageinfo` 检查 dmg，并用 `actions/upload-artifact@v4` 上传 `.zip` / `.dmg` / `SHA256SUMS_macOS_*.txt`。`ci.yml` 单元测试矩阵增加 `macos-latest`。
 - **文档**：README 新增 macOS 安装、Gatekeeper（ad-hoc 签名首次右键打开或 `xattr -dr com.apple.quarantine`）、快捷键、数据目录、构建命令与限制说明；`docs/COMPATIBILITY.md` 更新平台矩阵与 v1.4.4 验证记录；应用内帮助同步。
 
+### 修复
+
+- **同卷设置 ID 碰撞（`fcr/density.py`）**：`save_roll()` 的 ID 为毫秒时间戳，在极快连续保存（尤其 macOS 上同名覆盖）时同一毫秒会产生重复 ID，导致测试偶发失败或引用错乱；现在检测已有 ID 并自动追加 `_1`、`_2` 等后缀，保证每次保存都是唯一 ID。
+
 ### 测试与验证
 
 - 新增 `tests/test_macos.py` 19 项（macOS 数据目录 / Linux XDG / 覆盖变量、macOS 浏览器候选、`.app` 覆盖解析、`--app` 参数与 `--use-mock-keychain`、默认浏览器回退与提示、示例释放不覆盖、POSIX 文件锁、`osascript` 多选/文件夹/取消/缺失、`defaults` 深浅色与超时、⌘ 快捷键与帮助/构建脚本/CI 静态契约）。

@@ -757,8 +757,15 @@ def save_roll(root: str | Path, name: str, cfg: dict[str, Any]) -> tuple[dict[st
     if not clean:
         raise ValueError("请填写同卷设置名称")
     rolls = load_rolls(root)
+    used_ids = {str(r.get("id") or "") for r in rolls}
+    base_id = f"roll_{int(time.time() * 1000)}"
+    roll_id = base_id
+    n = 1
+    while roll_id in used_ids:
+        roll_id = f"{base_id}_{n}"
+        n += 1
     entry = {
-        "id": f"roll_{int(time.time() * 1000)}",
+        "id": roll_id,
         "name": clean,
         "created": time.strftime("%Y-%m-%d %H:%M:%S"),
         "settings": safe_density(cfg),
