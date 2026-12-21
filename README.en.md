@@ -116,25 +116,29 @@ core workflow from scratch:
 
 More screenshots are available in [`assets/screenshots/`](assets/screenshots/).
 
-## Download and install (Windows)
+## Download and install (Windows and macOS)
 
 Get the latest files from [GitHub Releases](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest)
-(release **v4.8.9.1.1**, application build **1.4.2**). No Python installation is
+(release **v4.8.9.1.2**, application build **1.4.4**). No Python installation is
 required.
 
-| Asset | Size (bytes) | SHA-256 |
-| --- | ---: | --- |
-| [`FlexColor_Reborn_Setup_v1.4.2.exe`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_Setup_v1.4.2.exe) | 51,916,800 | `c979d9346510b867350fbd89790cdc2be24cfc8b520fe0673d76629244af5fa3` |
-| [`FlexColor_Reborn_Portable_v1.4.2.exe`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_Portable_v1.4.2.exe) | 51,784,687 | `708e829f7da70ec75ec2db044546d20e9edb7cf781f7204256a6426f6430c38b` |
-| [`FlexColor_Reborn_Portable_v1.4.2.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_Portable_v1.4.2.zip) | 51,688,495 | `e82a8d53c21a2889ce53480d6357d9d7ee5920095237829744251ecdf7d6c1ee` |
+| Asset | Platform | Size (bytes) | SHA-256 |
+| --- | --- | ---: | --- |
+| [`FlexColor_Reborn_Setup_v1.4.4.exe`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_Setup_v1.4.4.exe) | Windows x64 | 51,945,984 | `62c54eb3edf56d23dc36f93809e770a33828d7f467e426d4e624d353699306ab` |
+| [`FlexColor_Reborn_Portable_v1.4.4.exe`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_Portable_v1.4.4.exe) | Windows x64 | 51,799,732 | `f85761813fe6b9fdff9966946c3888225601f5dd5ee1051e26fa8d022bbad4ab` |
+| [`FlexColor_Reborn_Portable_v1.4.4.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_Portable_v1.4.4.zip) | Windows x64 | 51,713,281 | `2e7461f8d244f19ae0f788a30074a9234bd534c66b961407786f0ddc038fd56c` |
+| [`FlexColor_Reborn_v1.4.4_macOS_arm64.dmg`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v1.4.4_macOS_arm64.dmg) | macOS Apple Silicon | 44,735,703 | `b56d3e6b0d55a2d8cba99783356cc34e5bf3ec7409e6b75a4bb822b8f15ae59e` |
+| [`FlexColor_Reborn_v1.4.4_macOS_arm64.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v1.4.4_macOS_arm64.zip) | macOS Apple Silicon | 42,279,020 | `6f88413fef742b7ae514184ad6483902a3aa4245dd54b71f7ce73a731b104832` |
+| [`FlexColor_Reborn_v1.4.4_macOS_x64.dmg`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v1.4.4_macOS_x64.dmg) | macOS Intel | 48,296,836 | `9bc3e64d00dc447cb5fc2532754f7f71b130354e1e0f221d815b5d7f195fcdf6` |
+| [`FlexColor_Reborn_v1.4.4_macOS_x64.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v1.4.4_macOS_x64.zip) | macOS Intel | 44,400,183 | `e1fa510c63e89186358c941478dad90710f8fa232c7c6a8b06ad18b3309814fd` |
+| [`FlexColor-Reborn-v4.8.9.1.2-Source.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor-Reborn-v4.8.9.1.2-Source.zip) | Source | — | see `SHA256SUMS.txt` |
 
-Also published on the Release: source archive
-`FlexColor-Reborn-v4.8.9.1.1-Source.zip`, `README.md`, `README.en.md`, `LICENSE`,
-`THIRD-PARTY-NOTICES.md`, `requirements.txt`, and `SHA256SUMS.txt`.
+Also published on the Release: `README.md`, `README.en.md`, `LICENSE`,
+`THIRD-PARTY-NOTICES.md`, `requirements.txt`, and `SHA256SUMS.txt` (all SHA-256 checksums).
 
-### Installer
+### Installer (Windows)
 
-1. Run `FlexColor_Reborn_Setup_v1.4.2.exe` (Simplified Chinese, classic Windows
+1. Run `FlexColor_Reborn_Setup_v1.4.4.exe` (Simplified Chinese, classic Windows
    wizard). Choose installation folder, shortcuts, and whether to launch.
 2. Default install location is `%LOCALAPPDATA%\Programs\FlexColor Reborn`;
    **no administrator rights and no Python required**. App files are ~92 MB;
@@ -148,7 +152,7 @@ Also published on the Release: source archive
 Silent options:
 
 ```powershell
-FlexColor_Reborn_Setup_v1.4.2.exe /S /DIR="D:\Apps\FlexColor Reborn" /NODESKTOP /NOSTARTMENU /NOLAUNCH
+FlexColor_Reborn_Setup_v1.4.4.exe /S /DIR="D:\Apps\FlexColor Reborn" /NODESKTOP /NOSTARTMENU /NOLAUNCH
 Uninstall.exe /S
 Uninstall.exe /S /PURGE
 ```
@@ -162,12 +166,36 @@ default user data is kept; `/PURGE` or the uninstaller checkbox removes it.
 
 ### Portable editions
 
-- **Single-file portable:** `FlexColor_Reborn_Portable_v1.4.2.exe` — copy
+- **Single-file portable:** `FlexColor_Reborn_Portable_v1.4.4.exe` — copy
   anywhere and double-click; extracts to a temp directory on first launch.
-- **Folder portable ZIP:** `FlexColor_Reborn_Portable_v1.4.2.zip` — extract and
+- **Folder portable ZIP:** `FlexColor_Reborn_Portable_v1.4.4.zip` — extract and
   run `FlexColorReborn.exe`.
 - Both create `FlexColor_Reborn_Data` beside the executable for samples, exports,
   and logs, and do not write the registry.
+
+### macOS (Apple Silicon and Intel)
+
+1. Open `FlexColor_Reborn_v1.4.4_macOS_arm64.dmg` (M-series) or
+   `FlexColor_Reborn_v1.4.4_macOS_x64.dmg` (Intel), drag **FlexColor Reborn** to
+   **Applications**, and eject the disk image. The `.zip` builds contain the same
+   `FlexColor Reborn.app`.
+2. The app is ad-hoc signed (no Apple Developer ID), so on first launch use
+   right-click → **Open**, or run:
+   `xattr -dr com.apple.quarantine "/Applications/FlexColor Reborn.app"`.
+3. The app opens in a standalone Chrome / Edge / Brave / Chromium / Vivaldi
+   `--app` window when one is installed under `/Applications`; otherwise it opens
+   the default browser and shows a dialog reminding you to close it when done.
+4. User data lives in `~/Library/Application Support/FlexColor Reborn`.
+5. Real Flextight 848 SCSI hardware transfer remains Windows-only; macOS
+   supports the same 3F/TIFF processing, rendering, density work, library, batch
+   export, and scanner simulator.
+
+To build the macOS app locally on macOS (Python 3.13 + PyInstaller 6.22.3):
+
+```bash
+python tools/build_macos.py --arch arm64   # or --arch x64
+python tools/macos_smoke.py "dist/FlexColor Reborn.app"
+```
 
 ## Quick start (source)
 
