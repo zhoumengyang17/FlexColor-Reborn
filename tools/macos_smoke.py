@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from fcr import __version__  # noqa: E402
 
-assert __version__ == "4.8.13.1", f"macOS 版本号异常：{__version__!r}"
+assert __version__ == "4.8.13.2", f"macOS 版本号异常：{__version__!r}"
 
 
 def fetch(url: str, timeout: float = 5.0) -> bytes:
@@ -50,6 +50,7 @@ def main() -> int:
     exe = app / "Contents" / "MacOS" / exe_name
     assert exe.is_file(), f"缺少可执行文件：{exe}"
     assert info.get("CFBundleShortVersionString") == __version__, info.get("CFBundleShortVersionString")
+    assert info.get("LSMinimumSystemVersion") == "11.0", info.get("LSMinimumSystemVersion")
     assert bundle_id == "io.github.zhoumengyang17.flexcolor-reborn", bundle_id
     assert info.get("CFBundleIconFile"), "Info.plist 缺少 CFBundleIconFile"
     icon = app / "Contents" / "Resources" / str(info["CFBundleIconFile"])

@@ -22,6 +22,7 @@ import json
 import os
 import platform
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
@@ -32,6 +33,8 @@ BUILD = ROOT / ".build"
 DIST = ROOT / "dist"
 APP_NAME = "FlexColor Reborn"
 BUNDLE_ID = "io.github.zhoumengyang17.flexcolor-reborn"
+# 与 .github/workflows/build-macos.yml 中 NumPy wheel 的最低平台标签保持一致：
+# arm64 使用 macosx_11_0_arm64，x64 使用 macosx_10_13_x86_64（整体声明 11.0）。
 MIN_MACOS = "11.0"
 
 sys.path.insert(0, str(ROOT))
@@ -51,6 +54,91 @@ def sha256(path: Path) -> str:
         for chunk in iter(lambda: fh.read(1024 * 1024), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def _ver_tuple(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in version.split(".") if part.isdigit())
+
+
+def _ver_cmp(a: tuple[int, ...], b: tuple[int, ...]) -> int:
+    n = max(len(a), len(b))
+    aa = a + (0,) * (n - len(a))
+    bb = b + (0,) * (n - len(b))
+    return (aa > bb) - (aa < bb)
+
+
+def parse_otool_min_versions(output: str) -> list[str]:
+    """从 `otool -l` 文本中提取 LC_BUILD_VERSION.minos / LC_VERSION_MIN_MACOSX.version。
+
+    忽略 LC_SOURCE_VERSION 等同名 `version` 字段，避免把源码版本误当成最低系统版本。
+    """
+    versions: list[str] = []
+    current_cmd: str | None = None
+    for raw in output.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("cmd "):
+            current_cmd = line.split(None, 1)[1].strip()
+            continue
+        if current_cmd == "LC_BUILD_VERSION":
+            m = re.fullmatch(r"minos\s+(\d+(?:\.\d+)*)", line)
+            if m:
+                versions.append(m.group(1))
+                current_cmd = None
+        elif current_cmd == "LC_VERSION_MIN_MACOSX":
+            m = re.fullmatch(r"version\s+(\d+(?:\.\d+)*)", line)
+            if m:
+                versions.append(m.group(1))
+                current_cmd = None
+    return versions
+
+
+def _is_macho(path: Path) -> bool:
+    try:
+        with path.open("rb") as fh:
+            magic = fh.read(4)
+    except OSError:
+        return False
+    return magic in {
+        b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xfe\xed\xfa\xce",
+        b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca", b"\xca\xfe\xba\xbf", b"\xbf\xba\xfe\xca",
+    }
+
+
+def verify_bundle_min_macos(app: Path) -> None:
+    """确保 `.app` 内所有 Mach-O 的最低系统版本都不高于 Info.plist 声明值。"""
+    info = plistlib.loads((app / "Contents" / "Info.plist").read_bytes())
+    declared = str(info.get("LSMinimumSystemVersion", ""))
+    if declared != MIN_MACOS:
+        raise SystemExit(f"Info.plist 最低系统版本异常：{declared!r}（应为 {MIN_MACOS}）")
+    ceiling = _ver_tuple(MIN_MACOS)
+    checked = 0
+    missing: list[str] = []
+    bad: list[tuple[str, list[str]]] = []
+    for path in sorted(app.rglob("*")):
+        if path.is_symlink() or not path.is_file() or not _is_macho(path):
+            continue
+        checked += 1
+        out = subprocess.run(
+            ["otool", "-l", str(path)], capture_output=True, text=True, check=True,
+        ).stdout
+        versions = parse_otool_min_versions(out)
+        rel = str(path.relative_to(app))
+        if not versions:
+            missing.append(rel)
+            continue
+        if any(_ver_cmp(_ver_tuple(v), ceiling) > 0 for v in versions):
+            bad.append((rel, versions))
+    if missing:
+        raise SystemExit("无法读取以下 Mach-O 的最低 macOS 版本：\n  " + "\n  ".join(missing[:20]))
+    if bad:
+        details = "\n".join(f"  {rel}: {', '.join(vs)}" for rel, vs in bad[:20])
+        raise SystemExit(
+            f"以下 Mach-O 的最低 macOS 版本高于 Info.plist 声明值 {MIN_MACOS}：\n{details}\n"
+            "请检查 NumPy 是否安装了面向更低部署目标的 macOS wheel。"
+        )
+    print(f"最低系统版本检查通过：{checked} 个 Mach-O 均 <= macOS {MIN_MACOS}")
 
 
 def detect_arch() -> str:
@@ -168,8 +256,8 @@ def main() -> int:
     args = ap.parse_args()
     if sys.platform != "darwin" and not args.allow_non_macos:
         raise SystemExit("build_macos.py 只能在 macOS 上运行（macOS 产物必须由 macOS 构建）。")
-    if __version__ != "4.8.13.1":
-        raise SystemExit(f"macOS 版本号异常：{__version__!r}（应为 4.8.13.1）")
+    if __version__ != "4.8.13.2":
+        raise SystemExit(f"macOS 版本号异常：{__version__!r}（应为 4.8.13.2）")
 
     arch = args.arch or detect_arch()
     DIST.mkdir(parents=True, exist_ok=True)
@@ -196,6 +284,7 @@ def main() -> int:
         shutil.copy2(icns, app / "Contents" / "Resources" / icns_name)
     update_info_plist(app, arch, icns_name)
     copy_bundle_docs(app)
+    verify_bundle_min_macos(app)
     if not args.no_sign:
         sign_app(app)
 
@@ -225,7 +314,7 @@ def main() -> int:
 
     lines = [f"{sha256(p)}  {p.name}" for p in artifacts]
     sums = DIST / f"SHA256SUMS_macOS_{arch}.txt"
-    sums.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    sums.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     print("artifacts:")
     for p in [dist_app, *artifacts, sums]:
         print(f"  {p} ({p.stat().st_size if p.is_file() else 0:,} bytes)")

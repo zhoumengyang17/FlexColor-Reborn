@@ -1,6 +1,7 @@
 """macOS 适配路径的单元测试（可在 Windows / macOS / Linux 上运行）。"""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import plistlib
@@ -14,6 +15,8 @@ from unittest import mock
 from fcr import desktop
 from fcr import dialogs
 from fcr import server as SRV
+from tools import make_checksums
+from tools.build_macos import parse_otool_min_versions
 
 
 class _FakePopen:
@@ -214,12 +217,47 @@ class StaticMacUiTests(unittest.TestCase):
         self.assertNotIn("未提供 macOS 构建", self.html)
         self.assertIn("Apple Silicon", self.html)
 
+    def test_parse_otool_min_versions(self):
+        sample = """
+Load command 2
+      cmd LC_BUILD_VERSION
+  cmdsize 32
+ platform 1
+    minos 14.0
+      sdk 15.5
+Load command 4
+      cmd LC_SOURCE_VERSION
+  cmdsize 16
+  version 0.0
+Load command 5
+      cmd LC_VERSION_MIN_MACOSX
+  cmdsize 24
+  version 10.13
+      sdk 26.5
+"""
+        self.assertEqual(parse_otool_min_versions(sample), ["14.0", "10.13"])
+
+    def test_make_checksums_writes_lf(self):
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "a.bin"
+            src.write_bytes(b"hello")
+            out = Path(td) / "SHA256SUMS.txt"
+            make_checksums.write_checksums(out, [src])
+            raw = out.read_bytes()
+            self.assertNotIn(b"\r", raw)
+            self.assertTrue(raw.endswith(b"\n"))
+            self.assertEqual(
+                raw.decode("utf-8"),
+                f"{hashlib.sha256(b'hello').hexdigest()}  a.bin\n",
+            )
+
     def test_build_macos_script_present(self):
         script = self.root / "tools" / "build_macos.py"
         self.assertTrue(script.is_file())
         text = script.read_text(encoding="utf-8")
         for token in ("ditto", "hdiutil", "iconutil", "codesign", "CFBundleIdentifier",
-                      "Info.plist", "pyi_macos_dist", "FlexColor Reborn.app"):
+                      "Info.plist", "pyi_macos_dist", "FlexColor Reborn.app",
+                      "verify_bundle_min_macos", "parse_otool_min_versions"):
             self.assertIn(token, text)
         workflow = self.root / ".github" / "workflows" / "build-macos.yml"
         wf = workflow.read_text(encoding="utf-8")
@@ -227,6 +265,9 @@ class StaticMacUiTests(unittest.TestCase):
         self.assertIn("macos-15-intel", wf)
         self.assertIn("arm64", wf)
         self.assertIn("x64", wf)
+        self.assertIn("numpy_platform", wf)
+        self.assertIn("macosx_11_0_arm64", wf)
+        self.assertIn("macosx_10_13_x86_64", wf)
 
 
 if __name__ == "__main__":

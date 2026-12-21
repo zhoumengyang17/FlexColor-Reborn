@@ -1,6 +1,22 @@
 # Changelog
 
-历史条目保留当时的 `1.4.x` 内部版本号；自 `4.8.9.1.3` 起，版本号开始使用哈苏原版 FlexColor 追加一位的版本线；自本次平台同步起，Windows 沿用哈苏官方 Windows 最终版 4.8.9.1（`4.8.9.1.3`），macOS 沿用哈苏官方 macOS 最终版 4.8.13（`4.8.13.1`）。所有日期为本地日期（UTC+8）。
+历史条目保留当时的 `1.4.x` 内部版本号；自 `4.8.9.1.3` 起，版本号开始使用哈苏原版 FlexColor 追加一位的版本线；自本次平台同步起，Windows 沿用哈苏官方 Windows 最终版 4.8.9.1（`4.8.9.1.3`），macOS 沿用哈苏官方 macOS 最终版 4.8.13（`4.8.13.2`）。所有日期为本地日期（UTC+8）。
+
+## [macOS 4.8.13.2 / Windows 4.8.9.1.3] — 2026-12-21
+
+**macOS 第三方工具复审修复版**：修复 v4.8.13.1 静态复审发现的两个问题；Windows 版仍为 `4.8.9.1.3`（沿用已验收产物），macOS 版递增为 **`4.8.13.2`**（哈苏官方 macOS 最终版 4.8.13 加一位），GitHub Release 标签 **`v4.8.13.2`**。
+
+### 修复
+
+- **P1 — macOS 最低系统版本冲突**：v4.8.13.1 的 `Info.plist` 声明 macOS 11.0，但 CI 在较新 macOS runner 上默认选中了 `numpy-2.5.5` 的 `macosx_14_0_arm64` / `macosx_14_0_x86_64` wheel，13 个扩展（含核心 `numpy._core._multiarray_umath`）实际要求 macOS 14.0。`.github/workflows/build-macos.yml` 现按架构通过 `pip download --platform` 强制安装最低部署目标 wheel（arm64：`macosx_11_0_arm64`；x64：`macosx_10_13_x86_64`，两个 wheel 内各 19 个 `.so` 实测最低版本分别为 11.0 / 10.13）。`tools/build_macos.py` 新增 `verify_bundle_min_macos()`：用 `otool -l` 遍历 `.app` 内全部 Mach-O 并解析 `LC_BUILD_VERSION.minos` / `LC_VERSION_MIN_MACOSX.version`，任何二进制高于 `MIN_MACOS=11.0` 即中止构建；`tools/macos_smoke.py` 同时断言 `Info.plist` 的 `LSMinimumSystemVersion=11.0`。
+- **P2 — `SHA256SUMS.txt` CRLF 行尾**：新增 `tools/make_checksums.py`，以 UTF-8 + LF 字节写合并校验和，Linux / macOS 可直接 `sha256sum -c`；`tools/build_macos.py` 的每架构 `SHA256SUMS_macOS_<arch>.txt` 也显式使用 `newline="\n"`。
+- **测试与文档同步**：`tests/test_macos.py` 新增 `otool -l` 解析测试（确认忽略 `LC_SOURCE_VERSION` 的 `version` 字段）与 `make_checksums.py` LF 输出测试；`tests/test_library_modern.py`、`tools/build_macos.py`、`tools/macos_smoke.py`、`fcr/__init__.py`、README（中英）、`SECURITY.md`、`docs/ARCHITECTURE.md`、`docs/COMPATIBILITY.md`、Issue 模板统一更新为 macOS `4.8.13.2`。
+
+### 验证
+
+- Windows 11 本机：`python -m unittest discover -s tests` → **105 项运行：103 通过、2 跳过**；`tests/test_macos.py` 20 项通过（1 项 POSIX flock 跳过）；本地验证两条 `pip download --platform` 命令均可取到目标 NumPy 2.5.5 wheel。
+- macOS arm64 / x64：由 `Build macOS` 工作流重新构建、ad-hoc 签名、无浏览器冒烟，`Info.plist` / `/api/state` 版本 `4.8.13.2`，全包 Mach-O 最低版本检查 ≤ 11.0。
+- Release `v4.8.13.2` 全部附件实际下载核对 SHA-256、ZIP 结构、下载链接与 `SHA256SUMS.txt`（LF）校验；历史 Release `v4.8.13.1` 及更早条目保持原样。
 
 ## [macOS 4.8.13.1 / Windows 4.8.9.1.3] — 2026-12-21
 

@@ -19,8 +19,10 @@ jobs:
         include:
           - runner: macos-latest
             arch: arm64
+            numpy_platform: macosx_11_0_arm64
           - runner: macos-15-intel
             arch: x64
+            numpy_platform: macosx_10_13_x86_64
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -34,8 +36,17 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
+          # 强制使用支持 macOS 11.0（arm64）/ 10.13（x64）的最低部署目标 NumPy wheel，
+          # 避免新系统 runner 选到要求 macOS 14.0 的 macosx_14_0_* wheel。
+          rm -rf /tmp/fcr_numpy_wheel
+          python -m pip download --only-binary=:all: --no-deps \
+            --platform "${{ matrix.numpy_platform }}" \
+            --python-version "3.13" --implementation cp --abi cp313 \
+            "numpy==2.5.5" -d /tmp/fcr_numpy_wheel
+          python -m pip install --force-reinstall --no-deps /tmp/fcr_numpy_wheel/numpy-*.whl
           python -m pip install -r requirements.txt
           python -m pip install "pyinstaller==6.22.3"
+          python -c "import numpy, pathlib; p=pathlib.Path(numpy.__file__).resolve(); print('NumPy', numpy.__version__, p)"
 
       - name: Show runner architecture
         run: |

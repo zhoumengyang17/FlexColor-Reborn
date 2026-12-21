@@ -10,9 +10,9 @@ import sys
 
 # 各平台沿用哈苏官方 FlexColor 最终版本线，再追加一位：
 #   Windows 官方最终版 4.8.9.1  → 4.8.9.1.3
-#   macOS   官方最终版 4.8.13   → 4.8.13.1
+#   macOS   官方最终版 4.8.13   → 4.8.13.2
 WINDOWS_VERSION = "4.8.9.1.3"
-MACOS_VERSION = "4.8.13.1"
+MACOS_VERSION = "4.8.13.2"
 
 
 def version_for_platform(platform_name: str | None = None) -> str:
