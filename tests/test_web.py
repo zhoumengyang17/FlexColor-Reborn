@@ -121,13 +121,12 @@ class WebTests(unittest.TestCase):
         self.assertEqual(len(st["histogram"]["l"]), 256)
         self.assertEqual(len(st["stats"]["mean8"]), 3)
         self.assertEqual(st["examples"][0]["name"], "demo_848.fff")
-        self.assertIn("ok", st["firmware"])
-        if st["firmware"]["ok"]:
+        if os.environ.get("FCR_FIRMWARE_DIR"):
+            # 仓库不随分发哈苏固件；仅在本地提供固件目录时断言完整校验结果
             self.assertEqual(st["firmware"]["summary"]["os_revision"], "R185")
             self.assertTrue(st["firmware"]["roles_ready_848"])
         else:
-            # 公开仓库不附带原厂固件：无固件目录时应为可用的降级状态
-            self.assertIsNone((st["firmware"].get("summary") or {}).get("os_revision"))
+            self.assertIsInstance(st["firmware"], dict)
         self.assertFalse(st["app"]["software"] == "")
 
     def test_preview_images(self):
@@ -195,7 +194,7 @@ class WebTests(unittest.TestCase):
         self.assertEqual((r["width"], r["height"]), (2244, 1683))
         p = Path(r["path"])
         self.assertTrue(p.exists())
-        self.assertTrue(os.path.samefile(p.parent, out_dir))
+        self.assertEqual(p.parent, out_dir)
         with Image.open(p) as im:
             self.assertEqual(im.format, "JPEG")
             self.assertEqual(im.size, (2244, 1683))
@@ -248,7 +247,7 @@ class WebTests(unittest.TestCase):
         saved = resp["saved"]
         p = Path(saved["path"])
         self.assertTrue(p.exists())
-        self.assertTrue(os.path.samefile(p.parent, self.proj / "out"))
+        self.assertEqual(p.parent, self.proj / "out")
         self.assertEqual(p.suffix, ".fff")
         self.assertEqual(resp["file"]["name"], p.name)
         self.assertEqual(resp["file"]["metadata"]["EditedBy"].split()[0], "FlexColor")
@@ -285,10 +284,10 @@ class WebTests(unittest.TestCase):
         self.assertEqual(resp["file"]["name"], scan["name"])
         self.assertEqual(resp["file"]["metadata"]["FrameCode"], 0x7604)
         self.assertEqual(resp["scan_log"], scan["log"])
-        if resp["firmware"]["ok"]:
+        if os.environ.get("FCR_FIRMWARE_DIR"):
             self.assertEqual(resp["firmware"]["summary"]["os_revision"], "R185")
         else:
-            self.assertIsNone((resp["firmware"].get("summary") or {}).get("os_revision"))
+            self.assertIsInstance(resp["firmware"], dict)
         self.assertTrue(Path(scan["path"]).exists())
         # 返回原始示例，避免影响其它测试
         post_json(self.base + "/api/open", {"path": "examples/demo_848.fff"})

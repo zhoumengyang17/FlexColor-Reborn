@@ -1,9 +1,11 @@
-"""Windows 桌面入口：启动内嵌工作台服务，并用 Edge / Chrome 应用窗口打开。
+"""跨平台桌面入口：启动内嵌工作台服务，并用 Edge / Chrome / Chromium 应用窗口打开。
 
-打包后（PyInstaller onedir）由 `FlexColorReborn.exe` 调用：
+Windows（PyInstaller onedir）由 `FlexColorReborn.exe` 调用；macOS 由
+`FlexColor Reborn.app/Contents/MacOS/...` 调用：
 - 首次运行时把内置示例释放到当前用户的本地数据目录；
 - 在 127.0.0.1 的空闲端口上启动 ThreadingHTTPServer；
 - 使用独立浏览器配置目录以 `--app=` 应用窗口打开界面（无标签栏 / 地址栏）；
+  找不到 Chromium 系浏览器时退回系统默认浏览器；
 - 关闭应用窗口后自动停止本地服务。
 
 不修改系统 Python 环境；命令行参数 `--no-browser` 仅供诊断与自动化测试。
@@ -30,43 +32,83 @@ DEFAULT_PORT = 8765
 PORT_RANGE = 24
 
 
+def _is_macos() -> bool:
+    return sys.platform == "darwin"
+
+
 # ---------------------------------------------------------------------------
 # 路径与日志
 # ---------------------------------------------------------------------------
 
 def _executable_dir() -> Path:
-    """返回启动器 exe 所在目录（源码运行时为项目根目录）。"""
+    """返回启动器可执行文件所在目录（源码运行时为项目根目录）。"""
     if getattr(sys, "frozen", False):
         return Path(sys.executable).resolve().parent
     return Path(__file__).resolve().parents[1]
 
 
+def _resource_dirs() -> list[Path]:
+    """返回可能包含打包资源的目录（兼容 PyInstaller Windows 与 macOS .app 布局）。"""
+    if not getattr(sys, "frozen", False):
+        return [Path(__file__).resolve().parents[1]]
+    out: list[Path] = []
+    seen: set[str] = set()
+
+    def add(path: str | Path) -> None:
+        try:
+            p = Path(path).resolve()
+        except OSError:
+            return
+        key = str(p)
+        if key not in seen:
+            seen.add(key)
+            out.append(p)
+
+    exe_dir = Path(sys.executable).resolve().parent
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        add(meipass)
+    add(exe_dir)
+    # macOS .app：可执行文件在 Contents/MacOS，资源可能在 Contents/Resources 或 Contents/Frameworks
+    add(exe_dir.parent / "Resources")
+    add(exe_dir.parent / "Frameworks")
+    return out
+
+
 def _bundle_dir() -> Path:
-    """返回随程序打包的资源根（PyInstaller onedir 为 _internal，onefile 为临时解包目录）。"""
-    if getattr(sys, "frozen", False):
-        return Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent)).resolve()
-    return Path(__file__).resolve().parents[1]
+    """返回随程序打包的资源根（优先 PyInstaller 的 _MEIPASS）。"""
+    dirs = _resource_dirs()
+    return dirs[0] if dirs else _executable_dir()
 
 
 def is_portable() -> bool:
-    """绿色便携版标记：exe 同目录或打包资源内存在 portable.flag。"""
-    return ((_executable_dir() / "portable.flag").is_file()
-            or (_bundle_dir() / "portable.flag").is_file())
+    """绿色便携版标记：可执行文件同目录或打包资源内存在 portable.flag。"""
+    if (_executable_dir() / "portable.flag").is_file():
+        return True
+    return any((d / "portable.flag").is_file() for d in _resource_dirs())
 
 
 def app_home() -> Path:
-    """当前用户的 FlexColor Reborn 数据根目录；便携版写入 exe 旁 FlexColor_Reborn_Data。"""
+    """当前用户的 FlexColor Reborn 数据根目录；便携版写入可执行文件旁 Data 目录。"""
     override = os.environ.get("FCR_DESKTOP_HOME")
     if override:
         return Path(override).expanduser().resolve()
     if is_portable():
         return _executable_dir() / "FlexColor_Reborn_Data"
+    if _is_macos():
+        return Path.home() / "Library" / "Application Support" / APP_NAME
+    if sys.platform.startswith("linux"):
+        xdg = os.environ.get("XDG_DATA_HOME")
+        base_dir = Path(xdg).expanduser() if xdg else Path.home() / ".local" / "share"
+        return base_dir / APP_NAME
     if os.name == "nt":
         base = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA")
         if not base:
             base = str(Path.home() / "AppData" / "Local")
         return Path(base) / APP_NAME
-    return Path.home() / ".local" / "share" / APP_NAME
+    xdg = os.environ.get("XDG_DATA_HOME")
+    base_dir = Path(xdg).expanduser() if xdg else Path.home() / ".local" / "share"
+    return base_dir / APP_NAME
 
 
 def seed_root() -> Path:
@@ -75,10 +117,10 @@ def seed_root() -> Path:
     if override:
         return Path(override).expanduser().resolve()
     if getattr(sys, "frozen", False):
-        base = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
-        for cand in (base / "seed", Path(sys.executable).resolve().parent / "seed"):
-            if cand.is_dir():
-                return cand
+        for base in _resource_dirs():
+            for cand in (base / "seed", base):
+                if (cand / "examples" / "demo_848.fff").is_file() or (cand / "assets" / "demo_scene.jpg").is_file():
+                    return cand
     return Path(__file__).resolve().parents[1]
 
 
@@ -115,31 +157,67 @@ def prepare_data_root(seed: Path, home: Path) -> Path:
 # 单实例 / 端口
 # ---------------------------------------------------------------------------
 
-def _acquire_single_instance() -> tuple[object | None, bool]:
-    """返回 (互斥量句柄, 是否已有实例在运行)。"""
-    if os.name != "nt":
-        return None, False
+def _mutex_suffix() -> str:
     # 可选命名空间（自动化测试并行启动便携版 / 安装版时避免与用户正在运行的实例互斥）
-    extra = "".join(ch for ch in os.environ.get("FCR_MUTEX_SUFFIX", "") if ch.isalnum() or ch in "-_")
-    mutex_name = MUTEX_NAME + ("-Portable" if is_portable() else "") + (f"-{extra}" if extra else "")
-    try:
-        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        k32.CreateMutexW.restype = ctypes.c_void_p
-        k32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
-        handle = k32.CreateMutexW(None, False, mutex_name)
-        err = ctypes.get_last_error()
-        if handle and err == 183:  # ERROR_ALREADY_EXISTS
-            k32.CloseHandle(ctypes.c_void_p(handle))
-            return None, True
-        return handle, False
-    except Exception:  # noqa: BLE001
-        return None, False
+    return "".join(ch for ch in os.environ.get("FCR_MUTEX_SUFFIX", "") if ch.isalnum() or ch in "-_")
+
+
+def _instance_lock_path(home: Path) -> Path:
+    extra = _mutex_suffix()
+    return home / ("instance" + (f"-{extra}" if extra else "") + ".lock")
+
+
+def _acquire_single_instance(home: Path | None = None) -> tuple[object | None, bool]:
+    """返回 (锁/互斥量句柄, 是否已有实例在运行)。"""
+    if os.name == "nt":
+        extra = _mutex_suffix()
+        mutex_name = MUTEX_NAME + ("-Portable" if is_portable() else "") + (f"-{extra}" if extra else "")
+        try:
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.CreateMutexW.restype = ctypes.c_void_p
+            k32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
+            handle = k32.CreateMutexW(None, False, mutex_name)
+            err = ctypes.get_last_error()
+            if handle and err == 183:  # ERROR_ALREADY_EXISTS
+                k32.CloseHandle(ctypes.c_void_p(handle))
+                return None, True
+            return handle, False
+        except Exception:  # noqa: BLE001
+            return None, False
+    if os.name == "posix":
+        try:
+            import fcntl
+
+            base = home if home is not None else app_home()
+            base.mkdir(parents=True, exist_ok=True)
+            lock_path = _instance_lock_path(base)
+            fh = lock_path.open("a+", encoding="ascii")
+            try:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                fh.close()
+                return None, True
+            fh.seek(0)
+            fh.truncate()
+            fh.write(str(os.getpid()))
+            fh.flush()
+            return fh, False
+        except Exception:  # noqa: BLE001
+            return None, False
+    return None, False
 
 
 def _release_mutex(handle: object | None) -> None:
-    if handle and os.name == "nt":
+    if not handle:
+        return
+    if os.name == "nt":
         try:
             ctypes.WinDLL("kernel32", use_last_error=True).CloseHandle(ctypes.c_void_p(handle))
+        except Exception:  # noqa: BLE001
+            pass
+    elif hasattr(handle, "close"):
+        try:
+            handle.close()  # type: ignore[attr-defined]
         except Exception:  # noqa: BLE001
             pass
 
@@ -193,33 +271,75 @@ def _app_url(port: int) -> str:
 # 浏览器应用窗口
 # ---------------------------------------------------------------------------
 
+def _mac_browser_candidates() -> list[Path]:
+    """macOS 上常见的 Chromium 内核浏览器可执行文件（按优先级）。"""
+    apps = (
+        ("Google Chrome.app", "Google Chrome"),
+        ("Microsoft Edge.app", "Microsoft Edge"),
+        ("Brave Browser.app", "Brave Browser"),
+        ("Chromium.app", "Chromium"),
+        ("Vivaldi.app", "Vivaldi"),
+    )
+    out: list[Path] = []
+    for root in (Path("/Applications"), Path.home() / "Applications"):
+        for app, binary in apps:
+            out.append(root / app / "Contents" / "MacOS" / binary)
+    return out
+
+
+def _resolve_browser_override(raw: str) -> Path:
+    p = Path(raw).expanduser()
+    if p.is_dir() and p.suffix.lower() == ".app":
+        try:
+            import plistlib
+
+            info = plistlib.loads((p / "Contents" / "Info.plist").read_bytes())
+            name = str(info.get("CFBundleExecutable") or p.stem)
+            p = p / "Contents" / "MacOS" / name
+        except Exception:  # noqa: BLE001
+            pass
+    return p
+
+
 def find_app_browser() -> Path | None:
     explicit = os.environ.get("FCR_BROWSER_EXE")
     candidates: list[Path] = []
     if explicit:
-        candidates.append(Path(explicit))
-    local = os.environ.get("LOCALAPPDATA")
-    pf = os.environ.get("ProgramFiles", r"C:\Program Files")
-    pf86 = os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")
-    if local:
+        candidates.append(_resolve_browser_override(explicit))
+    if _is_macos():
+        candidates.extend(_mac_browser_candidates())
+    elif os.name == "nt":
+        local = os.environ.get("LOCALAPPDATA")
+        pf = os.environ.get("ProgramFiles", r"C:\Program Files")
+        pf86 = os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")
+        if local:
+            candidates += [
+                Path(local) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
+                Path(local) / "Google" / "Chrome" / "Application" / "chrome.exe",
+            ]
         candidates += [
-            Path(local) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
-            Path(local) / "Google" / "Chrome" / "Application" / "chrome.exe",
+            Path(pf86) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
+            Path(pf) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
+            Path(pf86) / "Google" / "Chrome" / "Application" / "chrome.exe",
+            Path(pf) / "Google" / "Chrome" / "Application" / "chrome.exe",
         ]
-    candidates += [
-        Path(pf86) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
-        Path(pf) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
-        Path(pf86) / "Google" / "Chrome" / "Application" / "chrome.exe",
-        Path(pf) / "Google" / "Chrome" / "Application" / "chrome.exe",
-    ]
+    else:
+        for name in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser",
+                     "microsoft-edge", "brave-browser"):
+            found = shutil.which(name)
+            if found:
+                candidates.append(Path(found))
     for cand in candidates:
-        if cand.is_file():
-            return cand
+        try:
+            if cand.is_file():
+                return cand
+        except OSError:
+            continue
     return None
 
 
 def open_app_window(url: str, home: Path, *, wait: bool) -> bool:
-    """以独立配置目录的应用窗口打开界面；无 Edge/Chrome 时退回默认浏览器。"""
+    """以独立配置目录的应用窗口打开界面；无 Chromium 系浏览器时退回默认浏览器。"""
     exe = find_app_browser()
     if exe:
         profile = home / "browser-profile"
@@ -238,17 +358,26 @@ def open_app_window(url: str, home: Path, *, wait: bool) -> bool:
             "--disable-component-update",
             "--disable-features=Translate,msEdgeTranslate",
         ]
+        if _is_macos():
+            # 独立配置目录在 macOS 上避免弹钥匙串授权框
+            args += ["--use-mock-keychain", "--password-store=basic"]
         _log(home, f"launch app window: {exe} --app={url}")
         proc = subprocess.Popen(args, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if wait:
             proc.wait()
         return True
-    _log(home, "no Edge/Chrome found, fallback to default browser")
-    webbrowser.open(url)
+    _log(home, "no Chromium browser found, fallback to default browser")
+    if _is_macos():
+        try:
+            subprocess.run(["open", url], check=False)
+        except Exception:  # noqa: BLE001
+            webbrowser.open(url)
+    else:
+        webbrowser.open(url)
     if wait:
         _message_box(APP_NAME, "FlexColor Reborn 已在默认浏览器中打开。\n\n"
-                               "使用完毕后点击「确定」即可退出本地服务。", error=False)
+                               "使用完毕后点击「好」即可退出本地服务。", error=False)
     return False
 
 
@@ -258,6 +387,21 @@ def _message_box(title: str, text: str, *, error: bool) -> None:
             flags = 0x10 if error else 0x40
             ctypes.windll.user32.MessageBoxW(0, text, title, flags)
             return
+        except Exception:  # noqa: BLE001
+            pass
+    elif _is_macos():
+        try:
+            icon = "stop" if error else "note"
+            script = (
+                "on run argv\n"
+                "  display dialog (item 2 of argv) with title (item 1 of argv) "
+                f'buttons {{"好"}} default button 1 with icon {icon}\n'
+                "end run"
+            )
+            proc = subprocess.run(["osascript", "-", title, text], input=script,
+                                  text=True, capture_output=True, timeout=3600)
+            if proc.returncode == 0:
+                return
         except Exception:  # noqa: BLE001
             pass
     stream = sys.stderr or sys.stdout
@@ -289,7 +433,7 @@ def main(argv: list[str] | None = None) -> int:
     home.mkdir(parents=True, exist_ok=True)
     _log(home, f"start {APP_NAME} {__version__} argv={argv}")
 
-    mutex_handle, already_running = _acquire_single_instance()
+    mutex_handle, already_running = _acquire_single_instance(home)
     if already_running:
         port = None
         for _ in range(50):
@@ -301,8 +445,9 @@ def main(argv: list[str] | None = None) -> int:
             _log(home, f"already running on port {port}, open another window")
             open_app_window(_app_url(port), home, wait=False)
             return 0
-        _message_box(APP_NAME, "FlexColor Reborn 已在运行，但未找到本地服务端口。\n"
-                               "请在任务管理器中结束 FlexColorReborn.exe 后重试。", error=True)
+        hint = ("请在任务管理器中结束 FlexColorReborn.exe 后重试。" if os.name == "nt"
+                else "请退出已运行的 FlexColor Reborn 窗口后重试。")
+        _message_box(APP_NAME, f"FlexColor Reborn 已在运行，但未找到本地服务端口。\n{hint}", error=True)
         return 1
 
     httpd = None

@@ -109,6 +109,11 @@ def default_density(enabled: bool = False) -> dict[str, Any]:
         "HasWhite": False,
         "Dmin": [0.0, 0.0, 0.0],
         "Dmax": [0.0, 0.0, 0.0],
+        # 可选的中性灰点校准：GrayPoint 保存归一化 scene-linear 原始样本（raw / raw_max），
+        # GrayPointXY 保存显示坐标（0..1），渲染时按当前设置动态推导三通道中性平衡增益。
+        "GrayPoint": [0.0, 0.0, 0.0],
+        "GrayPointXY": [0.0, 0.0],
+        "HasGrayPoint": False,
         "Exposure": 0.0,
         "Contrast": 0.0,
         "Saturation": 0.0,
@@ -160,6 +165,14 @@ def safe_density(cfg: Any = None) -> dict[str, Any]:
     base["Dmax"] = [_f(x, 0.0) for x in _arr3(base.get("Dmax"))]
     base["HasBase"] = bool(base.get("HasBase", False))
     base["HasWhite"] = bool(base.get("HasWhite", False))
+    base["GrayPoint"] = [_clamp(x, 0.0, 1.0) for x in _arr3(base.get("GrayPoint"), 0.0)]
+    xy = base.get("GrayPointXY")
+    if isinstance(xy, (list, tuple)) and len(xy) >= 2:
+        base["GrayPointXY"] = [_clamp(_f(xy[0], 0.0), 0.0, 1.0),
+                               _clamp(_f(xy[1], 0.0), 0.0, 1.0)]
+    else:
+        base["GrayPointXY"] = [0.0, 0.0]
+    base["HasGrayPoint"] = bool(base.get("HasGrayPoint", False))
     base["FitToCineonBase"] = bool(base.get("FitToCineonBase", True))
     base["Exposure"] = _clamp(_f(base.get("Exposure"), 0.0), -4.0, 4.0)
     base["Contrast"] = _clamp(_f(base.get("Contrast"), 0.0), -100.0, 100.0)
@@ -190,12 +203,12 @@ def set_density(corr: dict[str, Any], cfg: dict[str, Any]) -> None:
 # 基础数学
 # ---------------------------------------------------------------------------
 
-def _prepare_rgb(raw: np.ndarray, cfg: dict[str, Any], raw_max: float) -> np.ndarray:
-    """归一化原始线性 RGB，应用输入增益与输入色域 → 线性 Rec.2020。"""
-    arr = np.asarray(raw)
+def _prepare_normalized(t: np.ndarray, cfg: dict[str, Any]) -> np.ndarray:
+    """对已归一化（0..1）的 scene-linear RGB 应用输入增益与输入色域矩阵。"""
+    arr = np.asarray(t, dtype=np.float32)
     if arr.ndim != 3 or arr.shape[2] != 3:
-        raise ValueError("raw 必须是 H×W×3 数组")
-    t = np.clip(arr.astype(np.float32) / float(raw_max), EPS, 1.0)
+        raise ValueError("归一化 RGB 必须是 H×W×3 数组")
+    t = np.clip(arr, EPS, 1.0)
     gain = float(cfg.get("InputGain", 1.0))
     if abs(gain - 1.0) > 1e-6:
         t = np.clip(t * gain, EPS, 1.0)
@@ -204,6 +217,14 @@ def _prepare_rgb(raw: np.ndarray, cfg: dict[str, Any], raw_max: float) -> np.nda
         m = _MATRICES[space].astype(np.float32)
         t = np.clip(t @ m.T, EPS, 1.0)
     return t
+
+
+def _prepare_rgb(raw: np.ndarray, cfg: dict[str, Any], raw_max: float) -> np.ndarray:
+    """归一化原始线性 RGB，应用输入增益与输入色域 → 线性 Rec.2020。"""
+    arr = np.asarray(raw)
+    if arr.ndim != 3 or arr.shape[2] != 3:
+        raise ValueError("raw 必须是 H×W×3 数组")
+    return _prepare_normalized(arr.astype(np.float32) / float(raw_max), cfg)
 
 
 def raw_to_density(raw: np.ndarray, cfg: dict[str, Any], raw_max: float = 16383.0) -> np.ndarray:
@@ -315,10 +336,35 @@ def sample_patch(raw_preview: np.ndarray, corr: dict[str, Any], raw_max: float,
     elif kind == "white":
         cfg["RawWhite"] = med
         cfg["HasWhite"] = True
+    elif kind == "gray":
+        cfg["GrayPoint"] = [float(_clamp(v / float(raw_max), EPS, 1.0)) for v in med]
+        cfg["GrayPointXY"] = [float(x), float(y)]
+        cfg["HasGrayPoint"] = True
+        cfg["Enabled"] = True
+        cfg = recalc_density_from_samples(arr, {"DensityCorrection": cfg}, raw_max)
+        # 在真正写回 corr 前检查取样点是否可用；太暗/死白会让三通道比例失去意义。
+        codes = _gray_sample_codes(cfg, cfg["GrayPoint"])
+        lin = _code_to_linear(codes.reshape(1, 1, 3)).reshape(3)
+        if float(np.max(lin)) < 0.004 or float(np.max(codes)) <= CINEON_BLACK + 1.5:
+            raise ValueError("灰点太暗：请点在中间调的中性灰区域（灰卡、水泥地、白墙阴影等），避开纯黑与暗部")
+        if float(np.min(codes)) >= CINEON_MAX - 2.0 or float(np.min(lin)) >= 3.99:
+            raise ValueError("灰点高光溢出：请避开纯白高光/死白，改点有细节的中性灰区域")
+        corr["DensityCorrection"] = cfg
+        return cfg
     else:
-        raise ValueError("kind 仅支持 base 或 white")
+        raise ValueError("kind 仅支持 base、white 或 gray")
     cfg["Enabled"] = True
     cfg = recalc_density_from_samples(arr, {"DensityCorrection": cfg}, raw_max)
+    corr["DensityCorrection"] = cfg
+    return cfg
+
+
+def clear_gray_point(corr: dict[str, Any]) -> dict[str, Any]:
+    """清除灰点取样并保留其它密度设置。"""
+    cfg = density_from_corr(corr, create=True)
+    cfg["GrayPoint"] = [0.0, 0.0, 0.0]
+    cfg["GrayPointXY"] = [0.0, 0.0]
+    cfg["HasGrayPoint"] = False
     corr["DensityCorrection"] = cfg
     return cfg
 
@@ -423,11 +469,113 @@ def _grade_linear(lin: np.ndarray, cfg: dict[str, Any]) -> np.ndarray:
     return np.clip(x, 0.0, 4.0)
 
 
+_GRAY_GAIN_MIN = 0.20
+_GRAY_GAIN_MAX = 5.00
+_LUMA_WEIGHTS = np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
+
+
+def _gray_sample_codes(cfg: dict[str, Any], sample: Any = None) -> np.ndarray:
+    """把归一化原始灰点样本按当前密度设置映射为 Cineon 码值（含 Master/Channel Gain 等）。"""
+    if sample is None:
+        sample = cfg.get("GrayPoint")
+    arr = np.array(_arr3(sample), dtype=np.float32).reshape(1, 1, 3)
+    t = _prepare_normalized(arr, cfg)
+    d = -np.log10(np.clip(t, EPS, 1.0))
+    return map_density_to_codes(d, cfg).reshape(3)
+
+
+def _encode_display(lin: np.ndarray, output_space: str) -> np.ndarray:
+    if output_space == "Rec709":
+        return _rec709_encode(lin)
+    if output_space == "ARRI LogC3":
+        return _logc3_encode(lin)
+    return _srgb_encode(lin)
+
+
+def gray_point_state(cfg: dict[str, Any]) -> dict[str, Any] | None:
+    """推导灰点中性平衡增益。
+
+    对应 Photoshop 色阶/曲线「灰点吸管」：点击一个应当为中性灰的参考点后，
+    让该点的 R/G/B 相等，从而中和整幅画面的残留色偏。这里不改动密度对齐的
+    Dmin/Dmax 锚点，只在显示线性域（sRGB / Rec.709 / LogC3）对三通道乘上
+    与亮度守恒的中性增益；Cineon10 中间片则在 Cineon 码值域做等效平移。
+    """
+    if not bool(cfg.get("HasGrayPoint", False)):
+        return None
+    sample = _arr3(cfg.get("GrayPoint"), 0.0)
+    if max(sample) < EPS:
+        return None
+    codes = _gray_sample_codes(cfg, sample)
+    out_space = str(cfg.get("OutputSpace", "sRGB"))
+    if out_space == "Cineon10":
+        q = np.power(10.0, (codes - CINEON_WHITE) / 300.0).astype(np.float32)
+        y = float(np.dot(q, _LUMA_WEIGHTS))
+        if not math.isfinite(y) or y <= 1e-9:
+            return None
+        gains = np.clip(y / np.maximum(q, 1e-9), _GRAY_GAIN_MIN, _GRAY_GAIN_MAX).astype(np.float32)
+        offsets = (300.0 * np.log10(gains)).astype(np.float32)
+        return {"mode": "code", "gains": gains, "offsets": offsets, "sample_codes": codes}
+    lin = _code_to_linear(codes.reshape(1, 1, 3)).reshape(3)
+    graded = _grade_linear(lin.reshape(1, 1, 3), cfg).reshape(3)
+    y = float(np.dot(graded, _LUMA_WEIGHTS))
+    if not math.isfinite(y) or y <= 1e-7 or float(np.max(graded)) <= 1e-6:
+        return None
+    gains = np.clip(y / np.maximum(graded, 1e-6), _GRAY_GAIN_MIN, _GRAY_GAIN_MAX).astype(np.float32)
+    return {"mode": "linear", "gains": gains, "sample_codes": codes, "sample_graded": graded}
+
+
+def gray_point_info(cfg: dict[str, Any]) -> dict[str, Any]:
+    """返回给 UI 的灰点校准摘要（增益、校正前后 8-bit RGB、残差）。"""
+    cfg = safe_density(cfg)
+    xy = cfg.get("GrayPointXY") or [0.0, 0.0]
+    info: dict[str, Any] = {
+        "enabled": bool(cfg.get("HasGrayPoint", False)),
+        "x": round(float(xy[0]), 4),
+        "y": round(float(xy[1]), 4),
+        "sample_raw": [round(float(v), 5) for v in _arr3(cfg.get("GrayPoint"), 0.0)],
+        "gains": [1.0, 1.0, 1.0],
+        "before_rgb": [0, 0, 0],
+        "after_rgb": [0, 0, 0],
+        "residual": 0,
+        "balanced": False,
+        "clamped": False,
+    }
+    if not info["enabled"]:
+        return info
+    state = gray_point_state(cfg)
+    if state is None:
+        return info
+    gains = state["gains"]
+    info["gains"] = [round(float(g), 4) for g in gains]
+    info["clamped"] = bool(np.any(gains <= _GRAY_GAIN_MIN + 1e-4) or
+                           np.any(gains >= _GRAY_GAIN_MAX - 1e-4))
+    out_space = str(cfg.get("OutputSpace", "sRGB"))
+    if state["mode"] == "code":
+        codes = state["sample_codes"]
+        corrected = np.clip(codes + state["offsets"], 0.0, CINEON_MAX)
+        before8 = np.clip(np.rint(codes / CINEON_MAX * 255.0), 0, 255).astype(int)
+        after8 = np.clip(np.rint(corrected / CINEON_MAX * 255.0), 0, 255).astype(int)
+    else:
+        before_lin = state["sample_graded"].reshape(1, 1, 3)
+        after_lin = np.clip(before_lin * gains.reshape(1, 1, 3), 0.0, 4.0)
+        enc_before = np.clip(_encode_display(before_lin, out_space), 0.0, 1.0).reshape(3)
+        enc_after = np.clip(_encode_display(after_lin, out_space), 0.0, 1.0).reshape(3)
+        before8 = np.clip(np.rint(enc_before * 255.0), 0, 255).astype(int)
+        after8 = np.clip(np.rint(enc_after * 255.0), 0, 255).astype(int)
+    residual = int(max(after8) - min(after8))
+    info["before_rgb"] = [int(v) for v in before8]
+    info["after_rgb"] = [int(v) for v in after8]
+    info["residual"] = residual
+    info["balanced"] = bool(residual <= 2 and not info["clamped"])
+    return info
+
+
 def render_density(raw: np.ndarray, corr: dict[str, Any], raw_max: float = 16383.0) -> tuple[np.ndarray, np.ndarray]:
     """把原始线性数据渲染为最终输出编码 RGB（float32 0..1）与 Cineon 码值。
 
     返回 ``(out_rgb, codes)``；``out_rgb`` 根据 OutputSpace 为 sRGB / Rec.709 /
-    ARRI LogC3 / Cineon10 编码。Cineon10 模式不再叠加显示调色，保持对数码值原样。
+    ARRI LogC3 / Cineon10 编码。Cineon10 模式不再叠加显示调色，保持对数码值原样
+    （灰点校准时只做三通道码值平移）。
     """
     cfg = density_from_corr(corr)
     if not cfg.get("Enabled"):
@@ -440,9 +588,16 @@ def render_density(raw: np.ndarray, corr: dict[str, Any], raw_max: float = 16383
     codes = map_density_to_codes(d, cfg)
     out_space = str(cfg.get("OutputSpace", "sRGB"))
     if out_space == "Cineon10":
+        gstate = gray_point_state(cfg)
+        if gstate is not None and gstate["mode"] == "code":
+            codes = np.clip(codes + gstate["offsets"].astype(np.float32).reshape(1, 1, 3),
+                            0.0, CINEON_MAX).astype(np.float32)
         return np.clip(codes / CINEON_MAX, 0.0, 1.0).astype(np.float32), codes
     lin = _code_to_linear(codes)
     lin = _grade_linear(lin, cfg)
+    gstate = gray_point_state(cfg)
+    if gstate is not None and gstate["mode"] == "linear":
+        lin = np.clip(lin * gstate["gains"].astype(np.float32).reshape(1, 1, 3), 0.0, 4.0)
     if out_space == "Rec709":
         out = _rec709_encode(lin)
     elif out_space == "ARRI LogC3":
@@ -562,6 +717,7 @@ def analyze(raw_preview: np.ndarray, corr: dict[str, Any], raw_max: float = 1638
         "anchors": {
             "black": CINEON_BLACK, "grey18": CINEON_GREY18, "white": CINEON_WHITE,
         },
+        "gray": gray_point_info(cfg),
     }
 
 

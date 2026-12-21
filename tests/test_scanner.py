@@ -1,6 +1,7 @@
 """模拟扫描端到端测试（小尺寸色卡，避免拖慢测试）。"""
 from __future__ import annotations
 
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -77,13 +78,12 @@ class ScannerTests(unittest.TestCase):
             self.assertEqual(res["take"], P.find_take_value(res["width"]))
             self.assertEqual(res["width"], 756)
             self.assertEqual(res["height"], 756)
-            fw = res.get("firmware") or {}
-            if fw.get("ok"):
-                self.assertEqual(fw["summary"]["os_revision"], "R185")
+            if os.environ.get("FCR_FIRMWARE_DIR"):
+                self.assertEqual(res["firmware"]["summary"]["os_revision"], "R185")
                 self.assertTrue(any("848 四件套校验通过" in e["detail"] for e in res["log"]))
             else:
-                # 公开仓库不附带哈苏固件；缺失时扫描应降级为 warn 并继续
-                self.assertTrue(any(e["status"] == "warn" and "固件" in e["detail"] for e in res["log"]))
+                # 仓库不分发哈苏固件：无固件时模拟扫描应降级继续
+                self.assertIsNone(res["firmware"])
             with ScanFile.open(out) as doc:
                 info = doc.info()
                 self.assertEqual(info["width"], 756)

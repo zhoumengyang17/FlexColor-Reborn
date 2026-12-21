@@ -4,6 +4,6 @@
 固件或 ICC 资源。格式与协议细节来自公开的逆向研究（narrowstacks/flexdrum 文档、本机静态分析）。
 """
 
-__version__ = "1.4.2"
+__version__ = "1.4.4"
 APP_NAME = "FlexColor Reborn"
 APP_TITLE = "FlexColor Reborn · 洁净室重写版"

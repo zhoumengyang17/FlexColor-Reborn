@@ -33,6 +33,16 @@ def make_negative_raw(h=24, w=32, raw_max=16383):
     return np.clip(np.rint(raw), 0, raw_max).astype(np.uint16), base, white
 
 
+def make_tinted_negative_raw(h=24, w=32, raw_max=16383):
+    """在标准合成负片上只给中间调加入绿色色偏（片基/白场端点保持不变）。"""
+    raw, base, white = make_negative_raw(h, w, raw_max)
+    x = np.linspace(0.0, 1.0, w, dtype=np.float32)[None, :]
+    arr = raw.astype(np.float32)
+    arr[..., 1] *= (1.0 - 0.22 * np.sin(np.pi * x))
+    arr = np.clip(np.rint(arr), 0, raw_max).astype(np.uint16)
+    return arr, base, white
+
+
 class DensityCoreTests(unittest.TestCase):
     def test_default_and_safe(self):
         d = density.default_density()
@@ -86,6 +96,87 @@ class DensityCoreTests(unittest.TestCase):
         np.testing.assert_allclose(mid_col[:, 1], mid_col[:, 2], atol=2e-3)
         self.assertGreater(float(mid_col.mean()), 0.1)
         self.assertLess(float(mid_col.mean()), 0.9)
+
+    def test_gray_point_neutralizes_residual_cast_and_clear(self):
+        raw, _base, _white = make_tinted_negative_raw()
+        corr = {"DensityCorrection": density.default_density(True)}
+        cfg = density.auto_align(raw, corr, 16383)
+        self.assertFalse(cfg["HasGrayPoint"])
+        dmin0, dmax0 = list(cfg["Dmin"]), list(cfg["Dmax"])
+        before, _ = density.render_density(raw, corr, 16383)
+        h, w = raw.shape[:2]
+        mid_x = (w // 2) / (w - 1)
+        px_before = before[h // 2, w // 2] * 255.0
+        self.assertGreater(float(px_before.max() - px_before.min()), 8.0)  # 确认合成片确实偏绿
+        # 取样前 analyze 应报告未启用灰点
+        self.assertFalse(density.analyze(raw, corr, 16383)["gray"]["enabled"])
+        cfg = density.sample_patch(raw, corr, 16383, mid_x, 0.5, "gray")
+        self.assertTrue(cfg["HasGrayPoint"])
+        self.assertTrue(cfg["Enabled"])
+        self.assertEqual(cfg["GrayPointXY"], [mid_x, 0.5])
+        self.assertTrue(all(0.0 < v <= 1.0 for v in cfg["GrayPoint"]))
+        # 灰点只做显示域中性平衡，不应改动 Dmin / Dmax 锚点
+        np.testing.assert_allclose(cfg["Dmin"], dmin0, atol=1e-6)
+        np.testing.assert_allclose(cfg["Dmax"], dmax0, atol=1e-6)
+        after, _ = density.render_density(raw, corr, 16383)
+        px_after = after[h // 2, w // 2] * 255.0
+        self.assertLess(float(px_after.max() - px_after.min()), 0.6)  # 点击处 R=G=B
+        # 亮度守恒：点击点的输出近似介于原三通道之间，整体亮度基本不变
+        lum_before = 0.2126 * px_before[0] + 0.7152 * px_before[1] + 0.0722 * px_before[2]
+        lum_after = 0.2126 * px_after[0] + 0.7152 * px_after[1] + 0.0722 * px_after[2]
+        self.assertAlmostEqual(float(lum_after), float(lum_before), delta=1.5)
+        ana = density.analyze(raw, corr, 16383)
+        gray = ana["gray"]
+        self.assertTrue(gray["enabled"])
+        self.assertTrue(gray["balanced"])
+        self.assertEqual(gray["residual"], 0)
+        self.assertEqual(gray["x"], round(mid_x, 4))
+        self.assertEqual(len(gray["gains"]), 3)
+        self.assertEqual(len(gray["before_rgb"]), 3)
+        self.assertEqual(len(gray["after_rgb"]), 3)
+        # 改变曝光 / 对比等后续设置，灰点仍按当前渲染动态保持中性
+        corr["DensityCorrection"]["Exposure"] = 0.75
+        exp_out, _ = density.render_density(raw, corr, 16383)
+        px_exp = exp_out[h // 2, w // 2] * 255.0
+        self.assertLess(float(px_exp.max() - px_exp.min()), 0.6)
+        self.assertGreater(float(exp_out.mean()), float(after.mean()))
+        corr["DensityCorrection"]["Exposure"] = 0.0
+        # 所有输出空间下点击处三通道一致（Cineon10 走码值平移）
+        for sp in density.OUTPUT_SPACES:
+            corr["DensityCorrection"]["OutputSpace"] = sp
+            out_sp, _ = density.render_density(raw, corr, 16383)
+            px_sp = out_sp[h // 2, w // 2] * 255.0
+            self.assertLess(float(px_sp.max() - px_sp.min()), 1.0, sp)
+        corr["DensityCorrection"]["OutputSpace"] = "sRGB"
+        # 清除灰点：只撤掉灰点，渲染结果回到取样前
+        cleared = density.clear_gray_point(corr)
+        self.assertFalse(cleared["HasGrayPoint"])
+        self.assertEqual(cleared["GrayPoint"], [0.0, 0.0, 0.0])
+        restored, _ = density.render_density(raw, corr, 16383)
+        np.testing.assert_allclose(restored, before, atol=1e-6)
+        self.assertFalse(density.analyze(raw, corr, 16383)["gray"]["enabled"])
+
+    def test_gray_point_rejects_black_or_blown_patch(self):
+        raw, _base, _white = make_tinted_negative_raw()
+        corr = {"DensityCorrection": density.default_density(True)}
+        cfg = density.auto_align(raw, corr, 16383)
+        # 固定片基/白场锚点，避免人工修改小区域后自动百分位重新贴合
+        cfg["HasBase"] = True
+        cfg["RawBase"] = [float(v) for v in raw[0, -1]]
+        cfg["HasWhite"] = True
+        cfg["RawWhite"] = [float(v) for v in raw[0, 0]]
+        density.recalc_density_from_samples(raw, corr, 16383)
+        dark = raw.copy()
+        dark[10:14, 14:18, :] = 16383  # 高透射率 = 未曝光片基 = 密度黑位
+        with self.assertRaises(ValueError) as cm:
+            density.sample_patch(dark, corr, 16383, (16 + 0.5) / 31, (12 + 0.5) / 23, "gray")
+        self.assertIn("太暗", str(cm.exception))
+        blown = raw.copy()
+        blown[10:14, 14:18, :] = 1  # 极低透射率 = 密度白位溢出
+        with self.assertRaises(ValueError) as cm2:
+            density.sample_patch(blown, corr, 16383, (16 + 0.5) / 31, (12 + 0.5) / 23, "gray")
+        self.assertIn("高光溢出", str(cm2.exception))
+        self.assertFalse(corr["DensityCorrection"].get("HasGrayPoint", False))
 
     def test_fit_toggle_gain_shift_blackpoint(self):
         d = np.array([[[0.2, 0.3, 0.4], [1.8, 1.9, 2.0]]], dtype=np.float32)
@@ -302,12 +393,27 @@ class DensityTiffAndStateTests(unittest.TestCase):
             # 自动对齐 / 取样 / 重置
             res = st.density_auto()
             self.assertTrue(res["density"]["enabled"])
-            res = st.density_sample("base", 0.05, 0.95)
+            res = st.density_sample("base", 0.5, 0.5)
             cfg = res["settings"]["ImageSettings"][0]["ImageCorrection"]["DensityCorrection"]
             self.assertTrue(cfg["HasBase"])
-            res = st.density_sample("white", 0.5, 0.5)
+            res = st.density_sample("white", 0.05, 0.95)
             cfg = res["settings"]["ImageSettings"][0]["ImageCorrection"]["DensityCorrection"]
             self.assertTrue(cfg["HasWhite"])
+            # 灰点吸管：取样后在中性参考点三通道收敛；清除只撤掉灰点
+            res = st.density_sample("gray", 0.8, 0.8)
+            cfg = res["settings"]["ImageSettings"][0]["ImageCorrection"]["DensityCorrection"]
+            self.assertTrue(cfg["HasGrayPoint"])
+            self.assertEqual(cfg["GrayPointXY"], [0.8, 0.8])
+            self.assertTrue(res["density"]["gray"]["enabled"])
+            self.assertTrue(res["density"]["gray"]["balanced"])
+            self.assertLessEqual(res["density"]["gray"]["residual"], 2)
+            cleared = st.density_clear_gray()
+            cfg_clr = cleared["settings"]["ImageSettings"][0]["ImageCorrection"]["DensityCorrection"]
+            self.assertFalse(cfg_clr["HasGrayPoint"])
+            self.assertFalse(cleared["density"]["gray"]["enabled"])
+            self.assertTrue(cfg_clr["HasWhite"])
+            # 重新取一次灰点，继续后面的输出空间与导出测试
+            res = st.density_sample("gray", 0.8, 0.8)
             # 修改输出空间 & 参数后 develop
             corr = res["settings"]["ImageSettings"][0]["ImageCorrection"]
             corr["DensityCorrection"]["OutputSpace"] = "ARRI LogC3"

@@ -476,7 +476,7 @@
       </div>
       <div class="left-foot">
         <svg class="ico" width="12" height="12"><use href="#i-check"/></svg>
-        <span>FlexColor Reborn 1.4.2 · 洁净室重写</span>
+        <span>FlexColor Reborn 1.4.4 · 洁净室重写</span>
       </div>
     </aside>
 
@@ -496,6 +496,7 @@
                   <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4 2.6 8 6 12M10 4l3.4 4-3.4 4"/></svg>
                 </div>
               </div>
+              <div class="gray-point-marker" id="gray-marker" hidden title="灰点取样位置（中性灰参考）"></div>
             </div>
           </div>
         </div>
@@ -785,12 +786,17 @@
           </fieldset>
 
           <fieldset class="grp">
-            <legend>1. 片基 / 白场锚点 <small>95 / 685</small></legend>
+            <legend>1. 片基 / 白场 / 灰点吸管</legend>
             <div class="density-pick-row">
               <button type="button" class="btn small requires-file density-pick" id="density-pick-base" data-density-pick="base" title="在画面上点击未曝光片基，三通道 Dmin 将落在 95">吸取片基</button>
               <button type="button" class="btn small requires-file density-pick" id="density-pick-white" data-density-pick="white" title="在画面上点击 90% 漫射白/高光区域，三通道 Dmax 将落在 685">吸取白场</button>
+              <button type="button" class="btn small requires-file density-pick" id="density-pick-gray" data-density-pick="gray" title="在画面上点击应为中性灰的区域（灰卡、水泥地、白墙阴影等），自动中和三通道残留偏色（类似 Photoshop 色阶灰点吸管）">吸取灰点</button>
             </div>
-            <p class="hint" id="density-pick-hint">点击“吸取片基”后在画面里点选未曝光片基（必须让片基露出，成片再裁掉）；再点“吸取白场”选取高光参考。未取样时自动使用 0.5% / 99.5% 密度百分位。</p>
+            <div class="density-gray-row">
+              <span class="density-gray-status" id="density-gray-status">灰点平衡：未取样（可选）</span>
+              <button type="button" class="btn tiny" id="density-pick-clear-gray" title="清除灰点校准，保留片基/白场与其它密度设置" disabled>清除灰点</button>
+            </div>
+            <p class="hint" id="density-pick-hint">点击“吸取片基”后在画面里点选未曝光片基（必须让片基露出，成片再裁掉）；再点“吸取白场”选取高光参考；若画面仍有残留偏色，可用“吸取灰点”点选中性灰参考（如灰卡、水泥地），自动把该点校成 R=G=B。未取样时自动使用 0.5% / 99.5% 密度百分位。</p>
             <div class="density-codes" id="density-codes">R — · G — · B —</div>
             <div class="density-canvas-wrap">
               <canvas id="density-waveform" width="288" height="92"></canvas>
@@ -934,7 +940,7 @@
           <fieldset class="grp density-principles-mini">
             <legend>原理与边界（摘要）</legend>
             <ul class="density-mini-list">
-              <li>去色罩的本质：橙黄色片基让 R/G/B 三通道密度不同；把各通道片基 Dmin 各自锚定到 95，色罩就被按通道消掉，不需要找灰点。</li>
+              <li>去色罩的本质：橙黄色片基让 R/G/B 三通道密度不同；把各通道片基 Dmin 各自锚定到 95，色罩就被按通道消掉，正常情况下<b>不需要找灰点</b>。若镜头色温、扫描光源或胶片批次仍留下轻微偏色，再用“吸取灰点”做可选的 Photoshop 色阶式中性校正。</li>
               <li>输入必须是 scene-linear：3F 线性 14-bit 或未压缩 16-bit 线性 TIFF；<b>扫描 JPG / 8-bit TIFF 不支持</b>；Lightroom/ACR 导出的 TIFF 不是 scene-linear。</li>
               <li>对齐判据：波形图 95/1023、685/1023；三通道曲线首尾重合、末端曲率趋势一致；B 层曲线最陡、信噪比最差。</li>
               <li>输出：sRGB/Rec.709 为成片；ARRI LogC3 / Cineon 10-bit 为中间片，需在后期软件套 LUT；导出“发灰”通常是缺了最后一步显示转换。</li>
@@ -1281,7 +1287,7 @@
       <div class="about-head">
         <svg class="ico" width="34" height="34"><use href="#i-app"/></svg>
         <div>
-          <div class="about-name">FlexColor Reborn <small id="about-version">v1.4.2</small></div>
+          <div class="about-name">FlexColor Reborn <small id="about-version">v1.4.4</small></div>
           <div class="modal-sub">洁净室重写版 · 与 Hasselblad / Flextight 权利人无关联</div>
         </div>
       </div>
@@ -1292,7 +1298,7 @@
           <ul class="about-list">
             <li>3F 容器读写：0xC519 XML、0xB4C5 二进制设置、0xB4C7 SourceInfo、0xC51A 缩略图、IFD0/1/2</li>
             <li>14-bit 显影管线：Gamma、负片曲线、点曲线（线性 / Bezier）、色阶、斜率限制、ColorCorr、Saturation、USM、彩色降噪</li>
-            <li>16-bit 线性 TIFF 输入（未压缩 RGB/RGBA）与 Cineon 密度域去色罩：片基/白场吸管、自动对齐、三通道 Gain/Shift、波形与绝对密度曲线、同卷设置、sRGB / Rec.709 / ARRI LogC3 / Cineon 10-bit 输出</li>
+            <li>16-bit 线性 TIFF 输入（未压缩 RGB/RGBA）与 Cineon 密度域去色罩：片基/白场/灰点吸管、自动对齐、三通道 Gain/Shift、灰点中性平衡（对应 Photoshop 色阶灰点思路）、波形与绝对密度曲线、同卷设置、sRGB / Rec.709 / ARRI LogC3 / Cineon 10-bit 输出</li>
             <li>Flextight 848 协议模型：CDB 规则、SET WINDOW 68 B、READ(10) 分块、Sense 表、模式页</li>
             <li>848 固件校验（OSCode R185 / P3Main v10 / P3CCD v3）与下载分块计划</li>
             <li>33 格光学码 15-bit 片夹编解码与标准片夹表</li>
@@ -1339,13 +1345,13 @@
     <div class="modal-body help-body">
       <div class="help-lead">
         <div class="dlg-heading">从“为什么发橙”到“逐通道对齐到 95/685”</div>
-        <p>本页是 FlexColor Reborn 内置的去色罩技术说明，整合了小红书笔记《很多朋友对去色罩还是很头疼》（作者 Mo0OLi，2025-06-24 发布、2025-09-03 最后更新）的正文、8 张配图、正文引用的 Cineon 理论，以及该笔记全部 104 条评论（33 条一级评论 + 71 条回复）中公开讨论的方法、修正与边界。所有算法为本项目按公开数学独立实现，不复制任何 GPL 源码。</p>
+        <p>本页是 FlexColor Reborn 内置的去色罩技术说明，整合了小红书笔记《很多朋友对去色罩还是很头疼》（作者 Mo0OLi，2025-06-24 发布、2025-09-03 最后更新）的正文、8 张配图、正文引用的 Cineon 理论，以及该笔记全部 104 条评论（33 条一级评论 + 71 条回复）中公开讨论的方法、修正与边界；并补充了 Photoshop 色阶/曲线灰点吸管的公开概念说明及本软件“吸取灰点”的可选中性校准公式。所有算法为本项目按公开数学独立实现，不复制任何 GPL 源码、Adobe 代码或资源。</p>
       </div>
 
       <section class="help-section">
         <h3>一、色罩是什么，为什么普通白平衡不够</h3>
         <p>彩色负片的片基不是透明的，而是带橙黄色。扫描仪或相机翻拍时，光线穿过片基和染料层，蓝通道被片基吸收得最多、红通道最少，因此同一块未曝光片基在 RAW 里呈现明显偏橙的 R &gt; G &gt; B。这个由片基和染料层叠加产生的整体偏色就是“色罩”（orange mask）。</p>
-        <p>它不是一个固定的 RGB 偏移：不同通道的密度不同、反差也不同。直接在显示 RGB 里拉白平衡或找灰点，只能做近似校正，容易把高光和暗部一起带偏；在密度域按通道分别对齐黑白场，才能把“片基造成的色罩”和“场景本身的颜色”分开。</p>
+        <p>它不是一个固定的 RGB 偏移：不同通道的密度不同、反差也不同。直接在显示 RGB 里拉白平衡或找灰点，不能替代密度域逐通道对齐，容易把高光和暗部一起带偏；在密度域按通道分别对齐黑白场，才能把“片基造成的色罩”和“场景本身的颜色”分开。完成密度对齐之后，若仍因光源色温、镜头或胶片批次留下轻微偏色，再用“吸取灰点”做可选的最终中性校正——这与 Photoshop 色阶/曲线里的灰点吸管思路一致，详见第四节。</p>
       </section>
 
       <section class="help-section">
@@ -1375,12 +1381,27 @@
           <li>逐通道归一化、增益与偏移：<b>v<sub>c</sub> = (D<sub>c</sub> − D<sub>min,c</sub>) / (D<sub>max,c</sub> − D<sub>min,c</sub>) × gain<sub>c</sub> + shift<sub>c</sub></b>，其中 gain<sub>c</sub> = 1 + MasterGain + ChannelGain<sub>c</sub>，shift<sub>c</sub> = MasterShift + ChannelShift<sub>c</sub>。</li>
           <li>映射到 Cineon：勾选“贴合 Cineon 片基”时 <b>code<sub>c</sub> = 95 + v<sub>c</sub> × (685 − 95) + Blackpoint<sub>c</sub></b>；未勾选时 code<sub>c</sub> = v<sub>c</sub> × 1023 + Blackpoint<sub>c</sub>（用于先观察曲线对齐，再勾选锚定）。</li>
           <li>输出：sRGB / Rec.709 走 Cineon → 线性 → 显示 OETF；ARRI LogC3 走 LogC3 EI 800 编码；Cineon 10-bit 直接输出对数码值。</li>
+          <li><b>可选灰点中性校正</b>（对应 Photoshop 色阶灰点吸管）：设灰点样本经当前密度对齐、显示线性转换与个性化调整后的线性 RGB 为 <b>p = (p<sub>R</sub>, p<sub>G</sub>, p<sub>B</sub>)</b>，目标中性亮度取 Rec.709 亮度 <b>Y = 0.2126 p<sub>R</sub> + 0.7152 p<sub>G</sub> + 0.0722 p<sub>B</sub></b>，三通道增益 <b>g<sub>c</sub> = clip(Y / p<sub>c</sub>, 0.20, 5.00)</b>；整幅图在显示编码前乘以 g<sub>c</sub>，点击处因此 R=G=B 且保持该点亮度。Cineon10 中间片改用等效码值平移 <b>Δcode<sub>c</sub> = 300 × log10(g<sub>c</sub>)</b>。</li>
         </ol>
         <p>这一步的物理意义：片基在每个通道的密度不同，把每个通道“自己的片基”都映到同一个 95，橙色色罩就在密度域被逐通道抵消；白场同时映到 685，三通道反差也被拉到同一尺度。之后再做曝光、对比、饱和、色温等个性化调整，就不会破坏去色罩结果。</p>
       </section>
 
       <section class="help-section">
-        <h3>四、笔记原始工作流与本软件的对应关系</h3>
+        <h3>四、可选补充：灰点吸管（对应 Photoshop 色阶/曲线流程）</h3>
+        <p>Photoshop 的色阶（Levels）与曲线（Curves）都提供黑、灰、白三个吸管；用灰点吸管点击画面中应为中性灰的区域后，Photoshop 会调整中间调并中和整体色偏，使该点三通道趋于相等。Adobe 官方帮助对它的描述是“resets midtones and removes the color cast throughout the image”，并建议选择路面、云、阴影里的白色织物等本应中性灰的区域。本软件的“吸取灰点”把这一思路放进密度域去色罩流程：<b>先做片基/白场逐通道密度对齐，再用灰点吸管处理残余偏色</b>，两者互不替代。</p>
+        <ul class="help-list">
+          <li><b>为什么叫“可选”</b>：按第三、四节的密度对齐，橙黄色片基造成的色罩已经由 Dmin 逐通道锚定到 95 消掉，正常情况下不需要灰点；但实拍光源色温、镜头/滤色片、胶片批次、扫描背光仍可能留下轻微整体偏色，此时用灰点做最后一步中性校正比直接拉色温滑块更直观。</li>
+          <li><b>本软件怎么算</b>：点击画面后，在预览分辨率上取落点周围一小块区域（半径约短边 1.2%）的三通道中位数，减噪后按 <b>raw / raw_max</b> 归一化保存为 <code>GrayPoint</code>（3F 的 raw_max=16383，16-bit TIFF 为 65535），并记录显示坐标 <code>GrayPointXY</code>。渲染时把该样本按当前密度对齐、输入色域、个性化调整重新走一遍，得到显示线性值 p，按上方公式计算三通道增益并应用到整幅图；因此采样后再改曝光/对比/色温或重新对齐片基白场，灰点仍保持中性。</li>
+          <li><b>为什么不是直接“拉 RGB 白平衡”</b>：增益在显示线性域等比例缩放三通道，保留该点 Rec.709 亮度；它不改动 Dmin/Dmax 锚点、ChannelGain/Shift、Blackpoint 或同卷设置里的其它密度参数。关闭/清除灰点时只是撤掉这一步显示线性增益，密度对齐原样保留。</li>
+          <li><b>怎么点才准</b>：选画面中<b>中间调、有细节、本应无颜色</b>的区域——灰卡、水泥地/路面、阴影里的白墙或白纸、阴天云层、中性灰衣物等；不要点纯黑、纯白高光溢出（死白）、镜面反光、橙色片基本体、肤色或任何本来就有明确颜色的物体。太暗（显示线性亮度接近 0）或三通道接近全部溢出时软件会拒绝取样并提示换点。</li>
+          <li><b>点错了/不想要了</b>：重新点“吸取灰点”可直接覆盖旧灰点；点“清除灰点”只移除灰点校准。画面上的黄色十字圆圈标记就是当前灰点位置，便于检查是否落在预期参考物上。</li>
+          <li><b>与 Photoshop 的差别</b>：Photoshop 在 RGB 色阶里主要改每通道 gamma（中间调）并保留黑白端点；本软件在 Cineon 密度映射之后做亮度守恒的三通道线性增益（Cineon10 输出则在码值域做等效平移），属于同一“让参考点 R=G=B”目标下的独立实现，不复制任何 Adobe 代码或资源。若场景里没有可靠的中性参考物，或属于混合光/创意色偏，建议不要用灰点，改用“个性化调整”里的色温/色调。</li>
+        </ul>
+        <p class="help-note">灰点吸管是“假设该区域应为中性灰”的校正：同一张照片点不同位置会得到不同的整体色偏，效果取决于选点；它不能修复局部混合光，也不能替代“片基必须露出 + 白场参考”的密度域去色罩步骤。本软件保留 Adobe 官方帮助链接供核对概念（见第十二节），实现与界面为本项目独立编写。</p>
+      </section>
+
+      <section class="help-section">
+        <h3>五、笔记原始工作流与本软件的对应关系</h3>
         <table class="help-table">
           <thead><tr><th>笔记步骤（DaVinci + NamiColor 3.0）</th><th>本软件对应功能</th></tr></thead>
           <tbody>
@@ -1397,7 +1418,7 @@
       </section>
 
       <section class="help-section">
-        <h3>五、对齐判据与操作要点</h3>
+        <h3>六、对齐判据与操作要点</h3>
         <ul class="help-list">
           <li><b>片基必须露出</b>：评论区“模拟现象”指出第三步“不要将片基露出”不妥，片基是 Dmin 的参照，三通道 95 应落在片基处；作者回复“收到”，正文修正 5 也采纳。本软件的“吸取片基”即在未曝光片基上取样，成片阶段再裁掉边缘。</li>
           <li><b>波形图绝对锚点</b>：黑点 95/1023、90% 白 685/1023；18% 中灰约 470/1023。高于 685 是比白更亮的高光，低于 95 是比片基更黑。</li>
@@ -1409,7 +1430,7 @@
       </section>
 
       <section class="help-section">
-        <h3>六、输入边界：什么能用、什么不能</h3>
+        <h3>七、输入边界：什么能用、什么不能</h3>
         <ul class="help-list">
           <li><b>可以</b>：3F 线性 14-bit 原片；相机翻拍 RAW 转出的 scene-linear 16-bit TIFF；扫描仪直出的线性 TIFF；FlexColor 导出的 16-bit TIFF。</li>
           <li><b>不可以</b>：扫描后的 JPG（作者明确回复“很遗憾，是不行的”）；8-bit TIFF/JPG（位深不足，色罩与暗部信息已被压缩）；Lightroom / ACR 导出的 TIFF（不是 scene-linear，已有 tone curve 和色彩处理）；LOG 灰片视频（该流程专用于胶片翻拍去色罩）。</li>
@@ -1420,7 +1441,7 @@
       </section>
 
       <section class="help-section">
-        <h3>七、输出色彩管理与“导出发灰”</h3>
+        <h3>八、输出色彩管理与“导出发灰”</h3>
         <ul class="help-list">
           <li><b>sRGB / Rec.709</b>：本软件完整执行 Cineon → 线性 → 显示 OETF；sRGB 导出会嵌入 sRGB ICC。评论区有人把最后节点设为 sRGB 仍发灰，作者建议参考另一篇说明或加节点转 sRGB——本质上都是要补全最后一步显示转换；本软件在预览和导出时都会执行，避免这条坑。</li>
           <li><b>ARRI LogC3 / Cineon 10-bit</b>：这是中间片，画面看起来平/灰是正常的；导出不嵌入显示 ICC，需在 Resolve、Premiere 或其他后期软件中套用配套的还原 LUT / 色彩空间转换（如 ARRI LogC3 → Rec.709、Cineon → ARRI 流程）。</li>
@@ -1430,7 +1451,7 @@
       </section>
 
       <section class="help-section">
-        <h3>八、与 NLP 等一键方案的对比及适用策略</h3>
+        <h3>九、与 NLP 等一键方案的对比及适用策略</h3>
         <ul class="help-list">
           <li>作者在评论区说：相对于本方法，NLP “唯一的优点就是能一键”；另有用户说 NLP 适合批量处理。</li>
           <li>评论者“亲爱的识字卡”的经验：NLP 相当于直出 + 调色，观感好但宽容度较低；手动方法更接近 RAW、适合继续调色；处理乐凯等难校色片时 NLP 较弱，还需要手动。</li>
@@ -1440,23 +1461,24 @@
       </section>
 
       <section class="help-section">
-        <h3>九、评论区里的工程坑与边界</h3>
+        <h3>十、评论区里的工程坑与边界</h3>
         <ul class="help-list">
           <li><b>NamiColor 版本</b>：有用户下载到 <code>NamiColor_dev.c</code> 源码并改名成 <code>.dctl</code> 报错；作者提示搜索 “namicolor release” 下载发布版，DCTL 都放 DaVinci 的 LUT 文件夹，Windows / macOS 通用。本软件不需要安装 DCTL；这是使用外部 Resolve 工作流时的注意事项。</li>
           <li><b>DaVinci 分辨率</b>：自定义 6000×4000 时间线会自动跳回 4K，作者认为可能是版本限制。本软件是本地原生处理，不受 Resolve 时间线分辨率限制，但大图全尺寸导出仍受本机内存与耗时影响。</li>
-          <li><b>macOS 版 FlexColor</b>：作者未在 macOS 26 装过 Mac 版 FlexColor，无法确认；本软件当前提供 Windows 本地安装包，未提供 macOS 构建。</li>
+          <li><b>macOS 版 FlexColor</b>：作者未在 macOS 26 装过原厂 Mac 版 FlexColor，无法确认原厂软件兼容性；本软件本身提供 Windows 本地安装包，以及 macOS（Apple Silicon / Intel）的 <code>.app</code> / <code>.dmg</code> 构建，界面与 Windows 版一致。macOS 版支持 3F/TIFF 处理、显影、去色罩、模拟扫描与批量导出；原厂 Flextight 848 的实机 SCSI 传输仍仅支持 Windows。</li>
           <li><b>BMP / 练习素材</b>：评论区有人询问 BMP 格式与翻拍 RAW 练习素材，作者未给出可用答复；本软件不接受 BMP，也不把未证实的格式当成支持范围。</li>
           <li><b>作者置顶评论</b>：贴有“去色罩新流程视频”短链 <code>http://xhslink.com/o/25WtmB0bpd3</code> 与 5207 样片；本说明以正文、8 张配图和 104 条评论文字为依据，未把未观看视频中的细节算作依据。</li>
         </ul>
       </section>
 
       <section class="help-section">
-        <h3>十、参数速查</h3>
+        <h3>十一、参数速查</h3>
         <table class="help-table">
           <thead><tr><th>参数</th><th>作用</th><th>建议</th></tr></thead>
           <tbody>
             <tr><td>片基吸管 RawBase</td><td>取三通道 Dmin，锚定到 95</td><td>必须点未曝光片基；片基要露出</td></tr>
             <tr><td>白场吸管 RawWhite</td><td>取三通道 Dmax，锚定到 685</td><td>点 90% 漫射白/高光参考，不要点高光溢出死白</td></tr>
+            <tr><td>灰点吸管 GrayPoint（可选）</td><td>取中性参考点，按显示线性域亮度守恒推导三通道增益，使该点 R=G=B（Cineon10 为码值平移）</td><td>点中间调中性灰（灰卡/水泥地/阴影白墙），避开死黑、死白与彩色物体；可重取或“清除灰点”；不改动 Dmin/Dmax 与同卷其它参数</td></tr>
             <tr><td>主增益 / 主偏移</td><td>整体调整三通道密度斜率/偏移</td><td>自动对齐后通常接近 0，只在整体反差/密度偏高偏低时动</td></tr>
             <tr><td>R/G/B 增益 / 偏移</td><td>逐通道对齐曲线首尾与末端斜率</td><td>配合曲线与波形图微调；B 层最陡、最易噪声</td></tr>
             <tr><td>黑位偏移（码值）</td><td>在 10-bit 输出上加减小偏移</td><td>B 层必要时可略低；范围 −32…+32</td></tr>
@@ -1469,12 +1491,14 @@
       </section>
 
       <section class="help-section">
-        <h3>十一、参考来源与洁净室说明</h3>
+        <h3>十二、参考来源与洁净室说明</h3>
         <ul class="help-list help-sources">
           <li>目标笔记：Mo0OLi《很多朋友对去色罩还是很头疼》，小红书，2025-06-24 发布，2025-09-03 最后更新，页面显示 579 赞 / 754 收藏 / 104 条评论。<br><span class="help-url">https://www.xiaohongshu.com/explore/685add080000000013011cd2</span></li>
           <li>正文引用的 Cineon 科普：HaoskyHuang（黄昊 Haosky）《浅谈柯达 Cineon》，知乎。<br><span class="help-url">https://zhuanlan.zhihu.com/p/1903230239481533918</span></li>
           <li>NamiColor（Wavechaser/NamiColor，GPL-3.0）README 与公开源码注释，用于核对密度域对齐流程与公式边界。<br><span class="help-url">https://github.com/Wavechaser/NamiColor</span><br><span class="help-url">https://github.com/Wavechaser/NamiColor/blob/main/NamiColor_dev/NamiColor_dev.c</span></li>
           <li>作者置顶评论中的新流程视频短链：<span class="help-url">http://xhslink.com/o/25WtmB0bpd3</span>；评论区提到的导出发灰参考笔记短链：<span class="help-url">http://xhslink.com/m/3IX6ICqagBE</span>。</li>
+          <li>Photoshop 灰点吸管概念参考（Adobe 官方帮助，仅用于核对“灰点吸管让中性参考 R=G=B、移除整体色偏”的公开描述，未复制任何 Adobe 代码、界面或资源）：<br><span class="help-url">https://helpx.adobe.com/photoshop/desktop/adjust-color/color-corrections/adjust-color-tone-levels-curves-eyedroppers.html</span><br><span class="help-url">https://helpx.adobe.com/photoshop/desktop/adjust-color/color-corrections/adjust-levels-in-an-image.html</span></li>
+          <li>显示线性域亮度权重 Rec.709 / sRGB 原色亮度系数（0.2126, 0.7152, 0.0722）与 ITU-R BT.709 / IEC 61966-2-1 公开标准一致；灰点增益与 Cineon10 码值平移为本项目独立推导实现。</li>
           <li><b>洁净室声明</b>：本软件为独立重写（clean-room rewrite），密度引擎为按公开数学公式独立实现，未复制 NamiColor 或其他 GPL 项目的源码，也不包含任何 Hasselblad / Imacon 二进制、ICC、字体或固件。NamiColor 源码仅作公开资料研究，其 GPL-3.0 许可不适用于本项目的独立实现。</li>
         </ul>
       </section>

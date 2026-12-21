@@ -59,7 +59,8 @@
 | \(D=-\log_{10}(T)\) 密度换算 | ✅ 有依据 | Cineon 理论；3F 14-bit `raw_max=16383`、TIFF 16-bit `raw_max=65535`；下限 \(\varepsilon\) 防溢出 |
 | Cineon 锚点 95 / 470 / 685（满码 1023） | ✅ 有依据 | 对应 0.002 D/码、约 2.048 D；本软件采用 95 为片基锚点，允许 ±32 码 Blackpoint 微调（NamiColor 3.1 `postLift` 为 93，差 2 码） |
 | 逐通道归一化 / Gain / Shift / Blackpoint | ✅ 有依据（独立实现） | 公式按公开讨论实现；不保证与 NamiColor / Resolve 逐像素一致 |
-| 片基/白场吸管（小片区域中位数） | ✅ 独立实现 | 记录 `RawBase` / `RawWhite`；成片需裁掉片基；Mirror 时坐标取反 |
+| 片基/白场/灰点吸管（小片区域中位数） | ✅ 独立实现 | 记录 `RawBase` / `RawWhite` / `GrayPoint`；成片需裁掉片基；Mirror 时片基/白场坐标取反、灰点坐标翻转回显示方向；灰点拒绝太暗与高光溢出 |
+| 灰点中性平衡（v1.4.3，可选） | ✅ 独立实现 | 对应 Photoshop 色阶/曲线灰点吸管概念：取中间调中性参考，在显示线性域按 Rec.709 亮度守恒推导三通道增益（0.20–5.00 钳位），使参考点 R=G=B；Cineon10 为码值平移；不改 Dmin/Dmax；可清除；与 Photoshop 逐像素一致不保证 |
 | 自动对齐（0.5%/99.5% 密度百分位） | ⚠️ 独立策略 | 自动效率工具；未取样时使用，手动取样优先；不声称等同 NamiColor 自动逻辑 |
 | `FitToCineonBase` 开/关 | ✅ 有依据 | 开：95 + v×590 + Blackpoint；关：v×1023 + Blackpoint（先对齐曲线再锚定） |
 | 输入色域矩阵（direct / AdobeRGB / ProPhoto / Rec709 / Rec2020） | ⚠️ 近似 | 按标准 3×3 矩阵经 XYZ D65 转到线性 Rec.2020；原流程具体矩阵实现未知 |
@@ -103,23 +104,30 @@
 | TIFF/JPEG/PNG 的 EXIF 写入 | ❌ | 不写 EXIF；仅写分辨率与 ICC |
 | 16-bit JPEG/PNG、BigTIFF、HEIC、AVIF | ❌ | 未支持 |
 | 相机联机拍摄（H 系列等）、Photoshop 3F 插件、Shell 扩展、FCRP 服务 | ❌ | 不在范围 |
-| Web 工作台（简体中文、经典 FlexColor / Windows 7 老电脑外观、无框架） | ✅ | 1400 px 预览；全分辨率只在导出/另存时计算。沿用原版 FlexColor 4.8 布局骨架（标题栏 / 七项菜单 / 左栏 / 画布 / 右六工具窗 / 底部状态栏）与经典浅灰 Win7 控件风格；v1.4.1 仅保留使用逻辑的现代化——顶部命令栏 + 底部胶片图库：多选/文件夹/拖放导入、每张独立设置与持久化图库、←/→ 切换、全部自动校正、批量导出弹窗（JPEG Q98 默认 4:4:4）与结果卡；v1.2.0 提供直方图 / 曲线 / 色彩 / 去色罩 / 细节 / 输出六工具窗与内置《去色罩原理与依据》帮助；v1.4.2 新增浅色（经典，默认）/ 深色 / 自适应（跟随 Windows 系统主题）三种外观，经典布局与控件造型不变，「查看 → 外观主题」与菜单栏右侧按钮切换并跨会话持久化；原生导入对话框设置主窗口 `hwndOwner`、自动置前且不生成重复任务栏按钮；洁净室自绘 SVG 图标，不含原版位图/图标 |
+| Web 工作台（简体中文、经典 FlexColor / Windows 7 老电脑外观、无框架） | ✅ | 1400 px 预览；全分辨率只在导出/另存时计算。沿用原版 FlexColor 4.8 布局骨架（标题栏 / 七项菜单 / 左栏 / 画布 / 右六工具窗 / 底部状态栏）与经典浅灰 Win7 控件风格；v1.4.1 仅保留使用逻辑的现代化——顶部命令栏 + 底部胶片图库：多选/文件夹/拖放导入、每张独立设置与持久化图库、←/→ 切换、全部自动校正、批量导出弹窗（JPEG Q98 默认 4:4:4）与结果卡；v1.2.0 提供直方图 / 曲线 / 色彩 / 去色罩 / 细节 / 输出六工具窗与内置《去色罩原理与依据》帮助；v1.4.2 新增浅色（经典，默认）/ 深色 / 自适应（跟随 Windows 系统主题）三种外观；v1.4.3 去色罩面板新增可选灰点吸管、状态行与画面标记，并同步原理帮助第十二节；原生导入对话框设置主窗口 `hwndOwner`、自动置前且不生成重复任务栏按钮；洁净室自绘 SVG 图标，不含原版位图/图标 |
 | 本地 HTTP 服务 | ✅ | 默认只绑定 `127.0.0.1:8765`；无登录鉴权，请勿暴露到不可信网络 |
 | 最近打开列表 | ⚠️ 内存态 | 仅保存在当前服务进程内，重启后清空（v1.4.0 起图库索引、活动照片与每张照片设置另存于 `out/library/library.json`，重启恢复） |
 | 图库与批量任务 | ✅ | 图库条目 id=`sha1(normcase resolved path)[:12]`；文件夹递归导入上限 5000；移除/清空只改索引不删源文件；批量导出重名自动加 `_2`、`_3` 不覆盖；批量任务串行执行，期间可经无锁 `/api/progress` 查询进度 |
 | 并发 | ✅ | `ThreadingHTTPServer` + `RLock`，操作串行；没有多用户/多会话隔离 |
 | 超大 3F（>1 亿像素）的内存占用 | ⚠️ | 交互打开只取轻量预览（IFD2 / IFD0 抽样），不载入整幅 raw；导出/另存 3F 时才懒加载整幅 raw 并缓存（uint16，2 字节/样本），1.2 亿像素约 0.7 GB，全分辨率显影/导出可能另占数 GB 内存 |
-| Windows / macOS / Linux | ✅ | 模拟器、3F、显影、Web 全平台；`win_scsi.py` 实机探测仅在 Windows 有意义 |
-| 在 Windows 上以中文路径工作 | ✅ | 全链路 `pathlib` + UTF-8；实测含中文与空格的本地路径 |
+| Windows / macOS / Linux | ✅ | 模拟器、3F、显影、Web、CLI 全平台；macOS 提供 arm64 / x64 原生 `.app` / `.dmg` / `.zip` 安装包（v1.4.4）：`fcr/desktop.py` 使用 `~/Library/Application Support/FlexColor Reborn` 与 POSIX 文件锁，`fcr/dialogs.py` 用 `osascript` 原生多选文件/文件夹，系统主题读取 `defaults read -g AppleInterfaceStyle`，快捷键 ⌘O/⌘S/⌘E；ad-hoc 签名，首次打开需右键打开或移除 quarantine；`win_scsi.py` 实机 SCSI 传输仅 Windows |
+| 在 Windows 上以中文路径工作 | ✅ | 全链路 `pathlib` + UTF-8；实测中文与含空格路径正常 |
 
 ## 5. 已实测环境与结果
 
 - **系统**：Windows 11（10.0.26300），Python 3.13.16，numpy 2.5.5，Pillow 13.0.0。
-- **单元/集成测试（v1.4.2）**：`python -m unittest discover -s tests` → **83** 项全部通过（含 `tests/test_density.py` 11 项密度/TIFF/AppState 集成测试、`tests/test_import_export.py` 4 项重存 3F/3FR/上传/导出回归、`tests/test_library_modern.py` 7 项图库/批量/JPEG 质量采样/经典主题+三态主题静态契约/主题 API 与重启持久化测试）。
-- **浏览器 UI 冒烟（v1.4.2）**：Edge headless + CDP（`tools/ui_smoke.py`）→ **63** 项全部通过（经典 FlexColor 浅灰主题 `rgb(240,240,240)`、无 `.modern-ui`、命令栏、胶片图库导入与缩略图切换、批量自动校正、批量导出弹窗默认 Q98 4:4:4/16-bit 禁选、真实导出与结果行、清空确认取消、关于 1.4.2、浅色/深色/自适应三态切换与持久化、深色计算样式与直方图/曲线画布底色、自适应解析、菜单切回浅色，以及原有六工具窗、密度、缩放、裁切、8-bit 数值框、模式切换、848 固件校验、上传、无 JS 异常），**18 张**界面截图见 `assets/screenshots/`（另 3 张 10–12 为安装/卸载向导截图）。
-- **37 张 16-bit TIFF 现代工作流真实验证（显影/批处理内核未变，v1.4.0 验证记录保留）**：文件夹导入 37/37 → 批量自动校正 37/37 → 批量导出 JPEG Q98 4:4:4 37/37，输出合计 257.5 MB、平均 **6.96 MB**（3.32–9.69 MB）、尺寸逐张一致、37/37 嵌 sRGB ICC，37/37 OK，无全黑/全白/损坏（验证记录未随仓库分发）。
+- **单元/集成测试（v1.4.3，Windows 本机）**：`python -m unittest discover -s tests` → **85** 项全部通过（含 `tests/test_density.py` 13 项密度/TIFF/AppState 集成测试与新增灰点中性/清除/拒绝太暗与过曝、`tests/test_import_export.py` 4 项重存 3F/3FR/上传/导出回归、`tests/test_library_modern.py` 7 项图库/批量/JPEG 质量采样/经典主题+三态主题+灰点吸管静态契约/主题 API 与重启持久化测试）。
+- **浏览器 UI 冒烟（v1.4.3）**：Edge headless + CDP（`tools/ui_smoke.py`）→ **65** 项全部通过（新增灰点吸管取样/标记/清除断言、关于 1.4.3，以及经典 FlexColor 浅灰主题 `rgb(240,240,240)`、无 `.modern-ui`、命令栏、胶片图库导入与缩略图切换、批量自动校正、批量导出弹窗默认 Q98 4:4:4/16-bit 禁选、真实导出与结果行、清空确认取消、浅色/深色/自适应三态切换与持久化、深色计算样式与直方图/曲线画布底色、自适应解析、菜单切回浅色、六工具窗、密度、缩放、裁切、8-bit 数值框、模式切换、848 固件校验、上传、无 JS 异常），**19 张**界面截图见 `assets/screenshots/`（含新增 `22_density_gray_point.png`，另 3 张 10–12 为安装/卸载向导截图）。
+- **37 张 16-bit TIFF 现代工作流真实验证（显影/批处理内核未变，v1.4.0 验证记录保留）**：文件夹导入 37/37 → 批量自动校正 37/37 → 批量导出 JPEG Q98 4:4:4 37/37，输出合计 257.5 MB、平均 **6.96 MB**（3.32–9.69 MB）、尺寸逐张一致、37/37 嵌 sRGB ICC，37/37 OK，无全黑/全白/损坏（详见交付目录 `FlexColorReborn_37张验证_v1.4.0\验证报告.md`）。
 - **CLI 冒烟**：`info`、`develop`（16-bit TIFF、JPEG、PNG）、`make3f`、`scan --simulate chart`、`firmware --plan`、`doctor` 全部通过。
 - **内置示例**：`examples/demo_848.fff` 为 2244×1683 · 950 dpi · 6×4.5 · take 3 · 24.97 MB（26,183,813 B），由 `assets/demo_scene.jpg` 模拟扫描生成。
+
+### 5.1 v1.4.4（macOS 本地版）验证
+
+- **Windows 11 本机**：`python -m unittest discover -s tests` → **103 项运行：101 通过、2 跳过**（macOS 上 POSIX 文件锁用例会执行，因此 102 通过、1 跳过）。新增 `tests/test_macos.py` 19 项覆盖 `fcr/desktop.py` 的 macOS/Linux 路径与浏览器探测、`osascript` 对话框解析/取消、`defaults` 主题读取与超时、⌘ 快捷键/帮助/构建脚本与 CI 静态契约。固件断言在无 `FCR_FIRMWARE_DIR` 时改为显式降级断言（公开仓库不附带原厂固件）。
+- **macOS 真实构建**：由 GitHub Actions `Build macOS` 工作流在 `macos-latest`（arm64）与 `macos-15-intel`（x64）上执行 `tools/build_macos.py` → ad-hoc `codesign --verify --deep --strict` → `tools/macos_smoke.py`（`--no-browser` 启动 `.app`，校验 `/api/state` 版本 1.4.4、`system_dark` 为布尔值、示例释放、`/` 与 `/static/app.js`）→ `ditto` 解压 zip 二次验签 → `hdiutil imageinfo`；结论与 SHA-256 以 Release `v4.8.9.1.2` 的 `SHA256SUMS.txt` 与 CI 运行记录为准。
+- **未在真实 Mac 人工验证的部分**：`osascript` 文件对话框的实际桌面交互、无 Chromium 浏览器时默认浏览器回退与 `osascript` 提示框、Gatekeeper 首次右键打开流程；这些逻辑有单元测试模拟覆盖，但最终体验建议在 Mac 上实测一次。
+- **限制**：macOS 版不提供原厂 Flextight 848 实机 SCSI 传输（`win_scsi.py` 仅在 Windows 生效）；没有 Apple Developer ID，`.app` 为 ad-hoc 签名，不含公证（notarization）。
 
 ## 6. 交付前修复的一个真实缺陷（记录）
 
@@ -154,6 +162,12 @@ v1.4.2 修复与新增记录：
 - **原生导入对话框层级与任务栏**：`fcr/dialogs.py` 文件多选 / 文件夹对话框原 `hwndOwner=None`，在 Edge `--app` 桌面壳中会被主窗口遮挡并生成独立任务栏按钮；v1.4.2 设置可见主窗口为 owner、临时置顶并激活后恢复 `HWND_NOTOPMOST`，同时设置 `WS_EX_TOOLWINDOW`、移除 `WS_EX_APPWINDOW`。真实安装版的 Edge 应用窗口下经 E2E 验证（owner 归属、置前、无 `WS_EX_APPWINDOW`、任务栏去重）。
 - **浅色 / 深色 / 自适应主题**：默认保持浅色经典皮肤；深色仅覆盖经典皮肤配色变量与组件样式，不改变布局；自适应读取 Windows `AppsUseLightTheme` 并在切换/聚焦/可见性变化/每 20 s 重新解析；`POST /api/theme` 校验三态并随 `library.json` 持久化，非法值返回 400。
 - v1.4.2 单测 83/83、UI 冒烟 63/63（18 张界面截图）与 E2E（安装/卸载/便携版/真实窗口原生对话框/主题持久化）全部通过。
+
+v1.4.3 新增记录（灰点吸管）：
+- **后端**：`DensityCorrection` 新增 `GrayPoint` / `GrayPointXY` / `HasGrayPoint`；`sample_patch(kind="gray")` 取小片中位数并按 `raw/raw_max` 存储，拒绝太暗/高光溢出样本；`gray_point_state()` 在显示线性域按 Rec.709 亮度守恒推导三通道增益（0.20–5.00 钳位），Cineon10 改为等效码值平移；`render_density()` 应用灰点校准；`analyze()` 返回 `gray` 摘要；`clear_gray_point()` 与 `POST /api/density/gray/clear` 仅清除灰点。
+- **界面与帮助**：去色罩面板新增「吸取灰点」「清除灰点」、灰点状态行和画面标记，点击画面取样，Esc 取消；深色主题同步适配；内置帮助新增《可选补充：灰点吸管（对应 Photoshop 色阶/曲线流程）》并收录 Adobe 官方帮助链接；`docs/DENSITY_PRINCIPLES.md` 同步为十二节完整说明。
+- **边界**：灰点吸管是“假设该点为中性灰”的可选显示域校正，不能替代密度域片基/白场对齐，也不保证与 Photoshop 逐像素一致；选错有颜色区域或混合光场景会被带到错误偏色。
+- **E2E 验收（`.build/e2e_v143.log`）**：Setup 静默安装 rc=0、注册表版本 1.4.3；真实 Edge 应用窗口下原生文件/文件夹对话框 owner/置前/任务栏去重保持通过；主题三态持久化与非法值 400 通过；2 张自造 16-bit 带色罩合成负片文件夹导入 2/2 → 批量自动校正 2/2 → 密度负片预设 + 自动对齐 → 中心灰点 `gains=[0.7218,1.0825,1.614]`、`[88,72,59]→[75,75,75]`、残差 0 → JPEG Q98 4:4:4 导出中心实测 `[74.85,74.97,74.62]`（最大差 0.34）、588 B ICC → 清除灰点保留 95/685 → 再取样并随重启恢复 → 批量导出 2/2 Q98 4:4:4；静默卸载 rc=0；单文件便携版 1.4.3 预览 1400×1050、主题 API 通过。
 
 ## 7. 如何自行验证兼容性
 

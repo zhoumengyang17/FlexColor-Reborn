@@ -357,7 +357,7 @@ class Runner:
               };
             })()""")
             self.check("页面标题正确", info["title"] == "FlexColor Reborn · 3F 显影工作台", info["title"])
-            self.check("界面版本统一为 v1.4.2", "1.4.2" in info["footer"], info["footer"])
+            self.check("界面版本统一为 v1.4.4", "1.4.4" in info["footer"], info["footer"])
             self.check("经典 FlexColor 主题与命令栏已启用", info["classic"] and not info["modern"]
                        and info["commandbar"] and len(info["cmdButtons"]) == 5
                        and info["panelBg"] == "rgb(240, 240, 240)",
@@ -562,7 +562,52 @@ class Runner:
                        and not current_corr(st_auto).get("DensityCorrection", {}).get("HasWhite"),
                        f"base={st_auto['density']['base_codes']} white={st_auto['density']['white_codes']}")
 
-            rev_before_slider = st_auto["preview_rev"]
+            # 灰点吸管（自动对齐后）：点画面中心中间调 → 记录 GrayPoint、标记可见、三通道中性；清除后保留自动锚点
+            cdp.js("document.querySelector('#density-pick-gray').click()")
+            self.wait_js(cdp, "document.body.classList.contains('density-picking')")
+            cdp.js("""(() => {
+              const img = document.querySelector('#img-developed');
+              const r = img.getBoundingClientRect();
+              document.querySelector('#canvas-wrap').dispatchEvent(new MouseEvent('click', {
+                bubbles: true, clientX: r.left + r.width * 0.5, clientY: r.top + r.height * 0.5,
+              }));
+            })()""")
+            st_gray = self.wait_state(lambda s: bool(current_corr(s).get("DensityCorrection", {}).get("HasGrayPoint"))
+                                       and bool(s.get("density", {}).get("gray", {}).get("enabled")))
+            self.wait_js(cdp, "!document.querySelector('#gray-marker').hidden && document.querySelector('#density-gray-status').textContent.includes('灰点：')")
+            gray_ui = cdp.js("""(() => ({
+              status: document.querySelector('#density-gray-status').textContent.trim(),
+              markerHidden: document.querySelector('#gray-marker').hidden,
+              markerLeft: document.querySelector('#gray-marker').style.left,
+              markerTop: document.querySelector('#gray-marker').style.top,
+              clearDisabled: document.querySelector('#density-pick-clear-gray').disabled,
+            }))()""")
+            ginfo = st_gray["density"]["gray"]
+            self.check("灰点吸管：点中间调灰后记录 GrayPoint、画面标记定位、三通道残差归零且增益非平凡",
+                       bool(current_corr(st_gray)["DensityCorrection"].get("HasGrayPoint"))
+                       and ginfo.get("enabled") and ginfo.get("balanced")
+                       and ginfo.get("residual", 99) <= 2
+                       and len(ginfo.get("gains") or []) == 3
+                       and max(ginfo["gains"]) - min(ginfo["gains"]) > 0.05
+                       and max(ginfo.get("before_rgb") or [0]) < 240
+                       and "灰点：" in gray_ui["status"] and not gray_ui["markerHidden"]
+                       and not gray_ui["clearDisabled"]
+                       and gray_ui["markerLeft"] == "50%" and gray_ui["markerTop"] == "50%",
+                       f"gray={ginfo} · ui={gray_ui['status'][:80]}")
+            time.sleep(0.35)
+            self.shot(cdp, "22_density_gray_point.png")
+            cdp.js("document.querySelector('#density-pick-clear-gray').click()")
+            st_gray_clear = self.wait_state(lambda s: not current_corr(s).get("DensityCorrection", {}).get("HasGrayPoint")
+                                            and not s.get("density", {}).get("gray", {}).get("enabled"))
+            self.wait_js(cdp, "document.querySelector('#gray-marker').hidden && document.querySelector('#density-pick-clear-gray').disabled")
+            self.check("清除灰点：移除灰点与标记，保留密度锚点与设置",
+                       not current_corr(st_gray_clear)["DensityCorrection"].get("HasGrayPoint")
+                       and max(abs(c - 95) for c in st_gray_clear["density"]["base_codes"]) < 0.6
+                       and max(abs(c - 685) for c in st_gray_clear["density"]["white_codes"]) < 0.6
+                       and st_gray_clear["density"]["gray"].get("enabled") is False,
+                       f"base={st_gray_clear['density']['base_codes']} white={st_gray_clear['density']['white_codes']} gray={st_gray_clear['density']['gray']}")
+
+            rev_before_slider = st_gray_clear["preview_rev"]
             cdp.js("""(() => {
               const el = document.querySelector('#d-master-shift');
               el.value = '0.05';
@@ -643,10 +688,12 @@ class Runner:
                 namicolor: t.includes('NamiColor'), note: t.includes('很多朋友对去色罩还是很头疼'),
                 comment: t.includes('评论区') || t.includes('评论'), nlp: t.includes('NLP'),
                 log: t.includes('LogC3') || t.includes('Cineon'), clean: t.includes('洁净室'),
+                graypoint: t.includes('灰点吸管') && t.includes('Photoshop') && t.includes('Rec.709'),
+                adobe: t.includes('helpx.adobe.com'),
               };
             })()""")
-            self.check("内置《去色罩原理与依据》覆盖理论、评论方法与来源",
-                       help_ui["len"] > 4000 and all(help_ui[k] for k in ("cineon", "black", "grey", "white", "namicolor", "note", "nlp", "clean")),
+            self.check("内置《去色罩原理与依据》覆盖理论、评论方法、灰点吸管与来源",
+                       help_ui["len"] > 4500 and all(help_ui[k] for k in ("cineon", "black", "grey", "white", "namicolor", "note", "nlp", "clean", "graypoint", "adobe")),
                        f"len={help_ui['len']} · {help_ui}")
             time.sleep(0.4)
             self.shot(cdp, "14_density_help.png")
@@ -752,9 +799,13 @@ class Runner:
             cdp.js("document.querySelector('.menu-btn[data-menu=\"maint\"]').click()")
             self.wait_js(cdp, "!document.querySelector('.menu-drop[data-menu-panel=\"maint\"]').classList.contains('hidden')")
             cdp.js("document.querySelector('.menu-item[data-cmd=\"fw-scan\"]').click()")
-            self.wait_js(cdp, "[...document.querySelectorAll('.toast')].some(t => t.textContent.includes('848 固件校验通过'))", timeout=15)
+            self.wait_js(cdp, "[...document.querySelectorAll('.toast')].some(t => t.textContent.includes('848 固件校验通过') || t.textContent.includes('848 固件校验未通过'))", timeout=15)
             fw_toast = cdp.js("[...document.querySelectorAll('.toast')].map(t => t.textContent).join(' | ')")
-            self.check("维护保养菜单：校验 848 固件目录", "848 固件校验通过" in fw_toast, fw_toast[:120])
+            if "848 固件校验通过" in fw_toast:
+                self.check("维护保养菜单：校验 848 固件目录", True, fw_toast[:120])
+            else:
+                # 公开仓库不附带原厂固件：无固件目录时应如实提示“未通过 / 未找到”
+                self.check("维护保养菜单：无固件目录时如实提示未通过", "848 固件校验未通过" in fw_toast and ("未找到" in fw_toast), fw_toast[:120])
 
             # 6) 打开“模拟扫描”对话框并截图
             cdp.js("document.querySelectorAll('.toast').forEach(t => t.remove())")
@@ -957,7 +1008,7 @@ class Runner:
               return {text: m.innerText.replace(/\\s+/g, ' ').trim().slice(0, 260), version: document.querySelector('#about-version').textContent.trim()};
             })()""")
             self.check("关于对话框含洁净室声明", "洁净室" in about["text"] or "clean" in about["text"].lower(), about["text"][:120])
-            self.check("关于对话框显示 v1.4.2", about["version"] == "v1.4.2", about["version"])
+            self.check("关于对话框显示 v1.4.4", about["version"] == "v1.4.4", about["version"])
             self.shot(cdp, "05_about.png")
             cdp.js("document.querySelector('#modal-about').querySelector('[data-close]').click()")
 

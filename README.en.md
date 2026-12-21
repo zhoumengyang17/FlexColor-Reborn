@@ -1,13 +1,13 @@
 # FlexColor Reborn
 
 [![Release](https://img.shields.io/github/v/release/zhoumengyang17/FlexColor-Reborn?color=brightgreen)](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest)
-[![Tests](https://img.shields.io/badge/tests-83%20tests-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/tests-103%20tests-brightgreen)](tests/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 
 [简体中文](README.md) | **English**
 
-**A clean-room reimplementation of FlexColor 4.8.x** — a 3F (`.fff`) rendering
+**A clean-room reimplementation of FlexColor 4.8.x** (v1.4.4, Windows + macOS) — a 3F (`.fff`) rendering
 workbench, 14-bit image pipeline, Cineon density-domain orange-mask removal for
 3F / 16-bit linear TIFF, and a Flextight 848 scanner simulator.
 
@@ -18,10 +18,19 @@ Simplified Chinese and keeps the classic FlexColor / Windows 7 desktop look.
 are included, linked, or redistributed.**
 
 > **Release version mapping:** the public GitHub Release tag extends the
-> Hasselblad FlexColor 4.8.9.1 version line by one segment: **`v4.8.9.1.1`**.
-> The internal application build and UI version is **`1.4.2`**.
+> Hasselblad FlexColor 4.8.9.1 version line by one segment: **`v4.8.9.1.2`**.
+> The internal application build and UI version is **`1.4.4`**.
 
 ![FlexColor Reborn workbench](assets/screenshots/01_workbench.png)
+
+## Downloads (v1.4.4)
+
+- **Windows x64**: `FlexColor_Reborn_Setup_v1.4.4.exe` (installer, bundled Python runtime), `FlexColor_Reborn_Portable_v1.4.4.exe` / `.zip`.
+- **macOS Apple Silicon**: `FlexColor_Reborn_v1.4.4_macOS_arm64.dmg` / `.zip`.
+- **macOS Intel**: `FlexColor_Reborn_v1.4.4_macOS_x64.dmg` / `.zip`.
+- **Source**: `FlexColor-Reborn-v4.8.9.1.2-Source.zip`; all SHA-256 checksums are in `SHA256SUMS.txt` on the Release page.
+
+The macOS build is the same clean-room workbench with the same classic Hasselblad FlexColor / Windows 7 look and 1.4.3 feature set (3F/TIFF import, 14-bit pipeline, Cineon orange-mask removal, gray-point picker, light/dark/auto theme, filmstrip library, batch export, Flextight 848 simulator). It ships as a native `.app` with Apple Silicon (arm64) and Intel (x64) builds, uses `~/Library/Application Support/FlexColor Reborn` for data, `osascript` native file/folder pickers, POSIX single-instance locking, `defaults read -g AppleInterfaceStyle` for the auto theme, and ⌘O / ⌘S / ⌘E shortcuts. The app is ad-hoc signed (no Developer ID): on first launch right-click → Open, or run `xattr -dr com.apple.quarantine "/Applications/FlexColor Reborn.app"`. Real Flextight 848 SCSI hardware transfer remains Windows-only. Build with `python tools/build_macos.py --arch arm64|x64` on macOS (see `.github/workflows/build-macos.yml`).
 
 ## What it is
 

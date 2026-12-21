@@ -14,11 +14,11 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("FlexColor Reborn 安装向导")]
-[assembly: AssemblyDescription("FlexColor Reborn 1.4.2 本地安装程序")]
+[assembly: AssemblyDescription("FlexColor Reborn 1.4.4 本地安装程序")]
 [assembly: AssemblyProduct("FlexColor Reborn")]
 [assembly: AssemblyCompany("FlexColor Reborn (Clean-room)")]
-[assembly: AssemblyVersion("1.4.2.0")]
-[assembly: AssemblyFileVersion("1.4.2.0")]
+[assembly: AssemblyVersion("1.4.4.0")]
+[assembly: AssemblyFileVersion("1.4.4.0")]
 
 namespace FlexColorSetup
 {
@@ -56,7 +56,7 @@ namespace FlexColorSetup
     public static class SetupEngine
     {
         public const string AppName = "FlexColor Reborn";
-        public const string Version = "1.4.2";
+        public const string Version = "1.4.4";
         public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\FlexColorReborn";
         public const string AppPathsKey = @"Software\Microsoft\Windows\CurrentVersion\App Paths\FlexColorReborn.exe";
 

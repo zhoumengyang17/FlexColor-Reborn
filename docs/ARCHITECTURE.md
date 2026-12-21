@@ -1,6 +1,6 @@
 # 架构说明
 
-本文描述 FlexColor Reborn 的模块划分、关键数据流、3F 容器布局、显影管线顺序、Cineon 密度域去色罩、Flextight 848 模拟流程、Web API 与前端结构。所有描述以本仓库当前代码为准（v1.4.2）。
+本文描述 FlexColor Reborn 的模块划分、关键数据流、3F 容器布局、显影管线顺序、Cineon 密度域去色罩、Flextight 848 模拟流程、Web API 与前端结构。所有描述以本仓库当前代码为准（v1.4.3）。
 
 ## 1. 总览
 
@@ -38,7 +38,7 @@
 | `fcr/tiffio.py` | 最小但完整的 TIFF/IFD 读写：大/小端、SHORT/LONG/RATIONAL/ASCII/BYTE/UNDEFINED、内联与偏移值、多 strip、按需读取标签；新增 `image_info()` / `validate_image()`（只校验 IFD/strip、不复制整幅像素）、`read_rows_raw()`（按行块读取）。 |
 | `fcr/threef.py` | 3F 容器：`write_3f()`、`ScanFile.open()`、`load_raw()`、`load_preview1()`、`load_preview2()`、`preview_raw()`、`sample_raw_preview()`、`read_raw_rows()`、`info()`；缩略图解析到 `ScanFile.thumbnail`（`_parse_thumbnail`）；gamma-2.0 存储编解码；`SourceInfo`（`0xB4C7`）、IPTC/Photoshop IRB、缩略图 v3（`0xC51A`）；读取端依次尝试 XML → 二进制 → 旧版 `0xB4C0` 设置。v1.3.0 兼容 Photoshop 等重存的单 IFD RGB16 3F（`resaved=True`，缺失私有设置/预览时按默认正片设置打开并给出提示），拒绝相机 `.3fr`；经典 3F 像素 `sample >> 2` 直接进入 gamma-2 工作域，不再二次平方；大文件预览从 IFD0 mmap 跨步抽样，不把整幅 1 GB 级 raw 读入内存；`_sha256_16` 对 >32 MB 文件抽取头/中/尾指纹。 |
 | `fcr/pipeline.py` | 14-bit 显影：LUT 构建（带 LRU 缓存）、`apply_tone`、`apply_color_map`、`apply_lightness`、`mirror_image`、`apply_usm`、`develop`、`pack_output`、`histogram_from_dev`、`stats_from_dev`、`auto_levels`、`downscale_max_side`（支持 16-bit `max_value`）。 |
-| `fcr/density.py` | Cineon 密度域去色罩：`default_density` / `safe_density`、RGB→XYZ D65→线性 Rec.2020 输入矩阵、`raw_to_density`（\(D=-\log_{10}T\)）、`sample_patch`（片基/白场中位数）、`auto_align`（0.5%/99.5% 密度百分位）、`recalc_density_from_samples`、`map_density_to_codes`（95–685 或 0–1023 + Blackpoint）、`render_density`（sRGB / Rec.709 / ARRI LogC3 EI800 / Cineon10 + Exposure/Contrast/Saturation/Temperature/Tint）、`pack_density`、`analyze`（3×256 波形、96 点绝对密度曲线、码值/斜率/钳位统计）、同卷 JSON `save_roll` / `load_rolls` / `apply_roll` / `delete_roll`。 |
+| `fcr/density.py` | Cineon 密度域去色罩：`default_density` / `safe_density`（含 `GrayPoint` / `GrayPointXY` / `HasGrayPoint`）、RGB→XYZ D65→线性 Rec.2020 输入矩阵、`raw_to_density`（\(D=-\log_{10}T\)）、`sample_patch`（片基/白场/灰点小片区域中位数；灰点拒绝太暗与高光溢出）、`clear_gray_point`、`auto_align`（0.5%/99.5% 密度百分位）、`recalc_density_from_samples`、`map_density_to_codes`（95–685 或 0–1023 + Blackpoint）、`gray_point_state` / `gray_point_info`（显示线性域亮度守恒三通道增益，Cineon10 等效码值平移）、`render_density`（应用灰点增益后编码 sRGB / Rec.709 / ARRI LogC3 EI800 / Cineon10 + Exposure/Contrast/Saturation/Temperature/Tint）、`pack_density`、`analyze`（3×256 波形、96 点绝对密度曲线、码值/斜率/钳位统计、`gray` 摘要）、同卷 JSON `save_roll` / `load_rolls` / `apply_roll` / `delete_roll`。 |
 | `fcr/tiffsource.py` | `TiffDocument`：`TiffFile` 读取未压缩 baseline 16-bit RGB/RGBA TIFF（拒绝 8-bit、压缩、PlanarConfig=2、非 RGB、BigTIFF）；`info()` 返回 `kind="tiff"`、`can_save_3f=false`；默认密度启用、`InputSpace=AdobeRGB`、`OutputSpace=sRGB`；旧 14-bit 管线使用时可右移 2 位。 |
 | `fcr/protocol.py` | Flextight 848 协议模型：`read10_cdb`、`set_window_cdb`（68 B）、`reboot_cdb`、`stop_cdb`、INQUIRY 页、Mainboard 页（`0x19`）编解码、`parse_sense`、SRAM 等。 |
 | `fcr/firmware.py` | 848 固件四件套（`oscode.bin`、`p3main.bit`、`p3ccd.bit`、`osloader.bin`）的识别、版本/修订提取、Xilinx 同步头剥离、`validate_firmware_dir` 与 `build_download_plan_from_dir`（分块计划，不执行下载）。 |
@@ -113,7 +113,8 @@ v1.3.0 按公开逆向资料（`flexdrum` 的 `docs/re/image-pipeline.md`、`3f-
 `DensityCorrection.Enabled` 为真时，预览与导出走密度分支，否则仍走上面的 14-bit 管线。完整原理、原笔记映射与评论区依据见 [DENSITY_PRINCIPLES.md](DENSITY_PRINCIPLES.md)。
 
 - **输入**：`base_raw_preview` 保留原始最大值（3F 为 14-bit `16383`，TIFF 为 `65535`）；`TiffDocument` 默认密度启用，`InputSpace=AdobeRGB`。
-- **数据流**：`raw_preview → raw_to_density`（可选输入色域矩阵 + InputGain + \(-\log_{10}\)）→ `recalc_density_from_samples`（有 `HasBase/HasWhite` 用取样 Dmin/Dmax，否则 0.5%/99.5% 百分位）→ `map_density_to_codes` → 显示/中间片编码 → 个性化调整 → `pack_density` 生成 8/16-bit RGB 或灰度/线稿 → 预览 JPEG / 导出。
+- **数据流**：`raw_preview → raw_to_density`（可选输入色域矩阵 + InputGain + \(-\log_{10}\)）→ `recalc_density_from_samples`（有 `HasBase/HasWhite` 用取样 Dmin/Dmax，否则 0.5%/99.5% 百分位）→ `map_density_to_codes` → 显示/中间片编码（sRGB/Rec.709/LogC3 前应用灰点增益；Cineon10 加灰点码值平移）→ 个性化调整 → `pack_density` 生成 8/16-bit RGB 或灰度/线稿 → 预览 JPEG / 导出。
+- **灰点吸管（v1.4.3，可选）**：点击画面记录 `GrayPoint`（归一化 raw 中位数）、`GrayPointXY` 与 `HasGrayPoint`。渲染时 `gray_point_state()` 将样本按当前密度、输入色域与个性化设置重新推导显示线性值 \(p\)，目标亮度 \(Y=0.2126p_R+0.7152p_G+0.0722p_B\)，增益 \(g_c=\mathrm{clip}(Y/p_c,0.20,5.00)\)，整幅图在编码前乘增益（Cineon10 为码值平移 \(300\log_{10}g_c\)）；`clear_gray_point()` 仅清除灰点，不改 Dmin/Dmax 与手动增益；`auto_align()` 不清灰点，`density_reset()` 回默认清空。`analyze()` 返回 `gray` 摘要（`enabled,x,y,sample_raw,gains,before_rgb,after_rgb,residual,balanced,clamped`）。
 - **码值**：`FitToCineonBase` 开：`code = 95 + v*590 + Blackpoint`；关：`code = v*1023 + Blackpoint`；`v=(D-Dmin)/(Dmax-Dmin)*(1+MasterGain+ChannelGain_c)+MasterShift+ChannelShift_c`。
 - **诊断**：`density.analyze()` 返回 `base_codes` / `white_codes` / `slopes` / `clip_low` / `clip_high` / `clip_black` / `clip_max` / `curves[3][96]` / `waveform[3][256]` / `anchors`。
 - **导出**：sRGB 嵌入 ICC 并完成显示 OETF；Rec.709 完整显示编码但不嵌 ICC；ARRI LogC3 / Cineon10 为中间片，不嵌 ICC 并返回提示；`export_image` 结果附带 `pipeline="density"` 与 `output_space`。Cineon10 直接输出码值/1023，不叠显示调色。
@@ -167,7 +168,8 @@ v1.3.0 按公开逆向资料（`flexdrum` 的 `docs/re/image-pipeline.md`、`3f-
 | POST | `/api/density/enable` | `{enabled}` 开关密度引擎 |
 | POST | `/api/density/auto` | 自动对齐片基/白场（清空手动 Gain/Shift/Blackpoint） |
 | POST | `/api/density/reset` | 重置密度参数并重算 |
-| POST | `/api/density/sample` | `{kind:"base"\|"white", x, y}` 画面吸管取样（Mirror 时 x 取反） |
+| POST | `/api/density/sample` | `{kind:"base"\|"white"\|"gray", x, y}` 画面吸管取样（Mirror 时灰点坐标翻转回显示方向；灰点拒绝太暗/高光溢出并返回 400 中文说明） |
+| POST | `/api/density/gray/clear` | 清除灰点校准，保留片基/白场与其它密度设置 |
 | POST | `/api/density/roll/save` | `{name}` 保存当前密度配置为同卷设置 |
 | POST | `/api/density/roll/apply` | `{id}` 套用同卷设置 |
 | POST | `/api/density/roll/delete` | `{id}` 删除同卷设置 |
@@ -216,8 +218,8 @@ v1.3.0 按公开逆向资料（`flexdrum` 的 `docs/re/image-pipeline.md`、`3f-
 - **画布与分屏**：`#canvas-wrap` 叠放成片与原片两个 `<img>`，`#split-handle` 可拖动（鼠标 / 触摸 / 键盘左右键）；`#btn-split` 开关；`#btn-grid` 切换白色虚线裁切框；画布尺寸按 `previewSize × scale` 计算，外层 `#viewport-scroll` 提供滚动条。
 - **缩放**：`#zoom-seg` 提供「适应 / 100%」，`#btn-zoom-in` / `#btn-zoom-out` 以 1.25 / 0.8 步进；`ResizeObserver` 在窗口或容器变化时重算；缩放百分比同步到左栏 `#zoom-value` 与状态栏 `#status-zoom`。
 - **左栏参数区**：`#btn-scan` / `#btn-save3f` / `#btn-export` / `#btn-open`、最近文件前后导航、`#preset-select`、`#frame-select`、`#mode-select`、校正图标行、输出尺寸（cm / 缩放 / MB / dpi）与查看控件。
-- **去色罩工具窗（v1.2.0）**：`#density-enabled` 开关、`#density-auto` / `#density-reset`、片基/白场吸管（`data-density-pick`，点击 `#canvas-wrap` 捕获后坐标归一化提交；Esc 取消）、`#density-waveform`（Cineon 3×256 波形，标 95/470/685）、`#density-curves`（3×96 绝对密度响应曲线）、`#density-fit`（`data-density-bind="FitToCineonBase"`）、`[data-density-bind]` 滑条/数字框/下拉（Master/Channel Gain·Shift、Blackpoint、输入/输出色域、InputGain、Exposure/Contrast/Saturation/Temperature/Tint）、同卷保存/套用/删除、诊断摘要 `#density-diag`；`syncDensityControls()` 回填并重绘，`runDensityAction()` 提交 `/api/density/*`。`#density-help-btn` / 菜单命令 `density-help` / 关于按钮打开 `#modal-density-help`。
-- **模态框**：打开/导入弹窗 `#modal-open`（整行主按钮「浏览并导入照片…（可多选）」`#open-browse-btn`、次行「导入文件夹…」`#open-folder-btn` 与「上传到工作区…」`label[for=open-upload-input]`、拖放提示 `.import-drop-hint`、折叠高级项 `details.import-advanced` 路径输入、示例与最近打开）、批量导出 `#modal-batch-export`、二次确认 `#modal-confirm`、模拟扫描（画幅下拉、dpi / 场景分段、估算、固件状态、终端日志）、关于（版本、洁净室声明、已实现 / 范围边界与运行时事实）、去色罩原理与依据（十一节完整文档、公式表、来源与洁净室声明）。支持遮罩点击、`data-close` 与 Esc 关闭；扫描或批量导出运行时禁止关闭对应框。全局 `[hidden]{display:none!important}` 防止组件的 `display` 规则覆盖隐藏态。
+- **去色罩工具窗（v1.2.0，v1.4.3 灰点）**：`#density-enabled` 开关、`#density-auto` / `#density-reset`、片基/白场/灰点吸管（`data-density-pick`，点击 `#canvas-wrap` 捕获后坐标归一化提交；Esc 取消）、`#density-pick-gray` / `#density-pick-clear-gray`、灰点状态 `#density-gray-status` 与画面标记 `#gray-marker`、`#density-waveform`（Cineon 3×256 波形，标 95/470/685）、`#density-curves`（3×96 绝对密度响应曲线）、`#density-fit`（`data-density-bind="FitToCineonBase"`）、`[data-density-bind]` 滑条/数字框/下拉（Master/Channel Gain·Shift、Blackpoint、输入/输出色域、InputGain、Exposure/Contrast/Saturation/Temperature/Tint）、同卷保存/套用/删除、诊断摘要 `#density-diag`；`syncDensityControls()` 回填并重绘，`runDensityAction()` 提交 `/api/density/*`。`#density-help-btn` / 菜单命令 `density-help` / 关于按钮打开 `#modal-density-help`。
+- **模态框**：打开/导入弹窗 `#modal-open`（整行主按钮「浏览并导入照片…（可多选）」`#open-browse-btn`、次行「导入文件夹…」`#open-folder-btn` 与「上传到工作区…」`label[for=open-upload-input]`、拖放提示 `.import-drop-hint`、折叠高级项 `details.import-advanced` 路径输入、示例与最近打开）、批量导出 `#modal-batch-export`、二次确认 `#modal-confirm`、模拟扫描（画幅下拉、dpi / 场景分段、估算、固件状态、终端日志）、关于（版本、洁净室声明、已实现 / 范围边界与运行时事实）、去色罩原理与依据（十二节完整文档、公式表、来源、灰点吸管与洁净室声明）。支持遮罩点击、`data-close` 与 Esc 关闭；扫描或批量导出运行时禁止关闭对应框。全局 `[hidden]{display:none!important}` 防止组件的 `display` 规则覆盖隐藏态。
 - **导出面板**：格式（TIFF / JPEG / PNG）、位深（8 / 16，JPEG / PNG 自动 8-bit 并提示）、JPEG 质量（默认 98，按质量提示/后端返回 `subsampling` 如 `4:4:4`）、输出路径、当前文件技术摘要、结果卡片（尺寸、字节数、质量、采样、耗时、ICC、打开所在文件夹）。
 - **错误处理**：`apiPost` 统一解析 `{error}` 并 `toast` 提示；`flashError` 状态栏红闪；`beforeunload` 外不拦截。
 
@@ -230,10 +232,10 @@ v1.3.0 按公开逆向资料（`flexdrum` 的 `docs/re/image-pipeline.md`、`3f-
 - `tests/test_protocol.py`：READ(10)/SET WINDOW/STOP/REBOOT 字节布局、Sense 解析、Mainboard 页编解码、固件头部剥离、848 四件套校验与下载计划。
 - `tests/test_scanner.py`：校准数学与类型、`realign_rgb_lines` 形状、模拟扫描端到端（3F 可被 `ScanFile` 打开、尺寸/dpi/frame/take/日志正确）。
 - `tests/test_web.py`：起真实 HTTP 服务（临时项目根 + 指向真实固件目录）跑完整 API 流程（state/open/develop/preset/auto-levels/reset/export/save3f/scan/firmware/错误分支、路径穿越防护），并静态校验 `app.js` 使用的 DOM id / `data-bind` / `data-toggle` / 分段按钮与 `index.html` 一致，以及经典桌面布局骨架契约（标题栏 / 七项菜单 / 三栏 / 四直方图 / 12 个 8-bit 数值框 / 六工具窗 / 去色罩帮助）。
-- `tests/test_density.py`（v1.2.0 新增，11 项）：密度公式与橙罩逐通道中和、Fit 开关 / Gain / Shift / Blackpoint、片基/白场取样与自动对齐、诊断数据形状、四种输出空间、8/16-bit 与灰度/线稿打包、输入色域矩阵与 InputGain、个性化调整、同卷存储、16-bit TIFF 读写/拒绝 8-bit、AppState 密度流程/导出/另存 3F/禁用回退、TIFF 无法另存 3F。
-- `tests/test_library_modern.py`（v1.4.0 新增、v1.4.1 更新契约、v1.4.2 7 项）：版本 1.4.2 与前端静态契约（经典 FlexColor/Win7 主题、无 `.modern-ui`、命令栏/图库/批量导出弹窗/`[hidden]` 修复、深色变量与主题入口 token）、三态主题 API / 非法模式 400 / `library.json` 与重启持久化、多文件/文件夹导入（含损坏项不阻塞）与缩略图生成及重复导入去重、每张独立设置与 `library.json` 持久化 / 重启 `AppState.open_startup` 恢复、批量自动校正 + 批量导出 JPEG Q98 4:4:4 / 重名 `_2` Q92 4:2:2 / 16-bit TIFF、移除/清空/排序/参数校验/空图库与无照片 409、`AppState.export_image` 默认 Q98 与采样规则（Q92→4:2:2、Q85→4:2:0、Q100→4:4:4、越界 clamp）。
+- `tests/test_density.py`（v1.2.0 新增，v1.4.3 扩展为 13 项）：密度公式与橙罩逐通道中和、Fit 开关 / Gain / Shift / Blackpoint、片基/白场/灰点取样与自动对齐、灰点中性/清除/拒绝太暗与过曝、诊断数据形状、四种输出空间、8/16-bit 与灰度/线稿打包、输入色域矩阵与 InputGain、个性化调整、同卷存储、16-bit TIFF 读写/拒绝 8-bit、AppState 密度流程/导出/另存 3F/禁用回退、TIFF 无法另存 3F。
+- `tests/test_library_modern.py`（v1.4.0 新增、v1.4.1 更新契约、v1.4.2 7 项、v1.4.3 更新契约）：版本 1.4.3 与前端静态契约（经典 FlexColor/Win7 主题、无 `.modern-ui`、命令栏/图库/批量导出弹窗/`[hidden]` 修复、深色变量与主题入口 token、灰点吸管 DOM/JS/CSS/帮助 token）、三态主题 API / 非法模式 400 / `library.json` 与重启持久化、多文件/文件夹导入（含损坏项不阻塞）与缩略图生成及重复导入去重、每张独立设置与 `library.json` 持久化 / 重启 `AppState.open_startup` 恢复、批量自动校正 + 批量导出 JPEG Q98 4:4:4 / 重名 `_2` Q92 4:2:2 / 16-bit TIFF、移除/清空/排序/参数校验/空图库与无照片 409、`AppState.export_image` 默认 Q98 与采样规则（Q92→4:2:2、Q85→4:2:0、Q100→4:4:4、越界 clamp）。
 - `tools/selftest_core.py`、`tools/selftest_more.py`：不依赖 unittest 的快速自测脚本。
-- `tools/ui_smoke.py`：Edge headless + 原生 CDP（纯标准库 WebSocket 客户端）驱动真实页面，断言 **63 项**（v1.4.2）并输出 **18 张**截图（v1.4.2 经典主题与浅灰面板、命令栏、图库缩略图切换、批量自动校正 toast/edited、批量导出弹窗默认 Q98 4:4:4 且结果前隐藏打开目录按钮、真实导出结果行、清空确认取消、关于 1.4.2，新增深色工作台 / 深色查看菜单 / 深色导入弹窗三态切换与自适应解析、菜单切回浅色，以及原有六工具窗、去色罩、缩放、裁切、扫描、固件校验等）。
+- `tools/ui_smoke.py`：Edge headless + 原生 CDP（纯标准库 WebSocket 客户端）驱动真实页面，断言 **65 项**（v1.4.3）并输出 **19 张**截图（v1.4.3 新增灰点吸管取样/标记/清除断言与 `22_density_gray_point.png`，关于 1.4.3，以及原有经典主题、图库、批量导出、三态主题、六工具窗、密度、缩放、裁切、扫描、固件校验等）。
 
 > 注：`win_scsi.py` 的实机探测不在自动化测试内；`doctor` 会明确报告「实机扫描验证：未验证」。
 
@@ -241,11 +243,12 @@ v1.3.0 按公开逆向资料（`flexdrum` 的 `docs/re/image-pipeline.md`、`3f-
 
 ### 9.1 桌面启动器（`fcr/desktop.py`）
 
-- **用户数据根**：默认 `%LOCALAPPDATA%\FlexColor Reborn`（`FCR_DESKTOP_HOME` 可覆盖），下含 `data\assets`、`data\examples`、`data\out`、`browser-profile\`、`app.log` 与 `server.port`。
+- **用户数据根**：Windows 默认 `%LOCALAPPDATA%\FlexColor Reborn`，macOS 为 `~/Library/Application Support/FlexColor Reborn`，Linux 为 `$XDG_DATA_HOME/FlexColor Reborn` 或 `~/.local/share/FlexColor Reborn`（`FCR_DESKTOP_HOME` 可覆盖），下含 `data\assets`、`data\examples`、`data\out`、`browser-profile\`、`app.log` 与 `server.port`。
 - **首次运行**：从 PyInstaller 包内的 `seed\`（源码运行时为项目 `assets` / `examples`）复制 `demo_scene.jpg`、`demo_848.fff` 与 `demo_848.scan.json` 到用户数据目录，随后以 `data\examples\demo_848.fff` 作为项目根启动 `fcr.server.create_server(..., open_demo=True)`。
-- **单实例与端口**：Windows 命名互斥量 `Local\FlexColorRebornDesktopApp`（便携版为 `…-Portable`）防止重复启动；已有实例时读取 `server.port` 并只打开应用窗口后退出。自动化测试可用环境变量 `FCR_MUTEX_SUFFIX`（仅保留字母数字、`-`、`_`，附加到互斥量名末尾）与正在运行的旧实例隔离。端口在 8765–8788 内选空闲，必要时回退系统临时端口；服务就绪后写入 `server.port`，退出时删除。
-- **应用窗口**：按 `FCR_BROWSER_EXE` → Edge → Chrome 顺序在本地 AppData / Program Files 中探测浏览器，使用 `--app=http://127.0.0.1:<port>/?desktop=1 --user-data-dir=<home>\browser-profile --window-size=1600,1000 --no-first-run` 打开独立窗口；关闭窗口后启动器线程 `wait()` 返回，停止 HTTP 服务。找不到浏览器时退回默认浏览器并提示退出方式。
+- **单实例与端口**：Windows 使用命名互斥量 `Local\FlexColorRebornDesktopApp`（便携版为 `…-Portable`）；macOS/Linux 使用 POSIX `fcntl.flock` 锁定 `<home>/instance[-后缀].lock`（写入 PID，退出时关闭释放）。已有实例时读取 `server.port` 并只打开应用窗口后退出。自动化测试可用环境变量 `FCR_MUTEX_SUFFIX`（仅保留字母数字、`-`、`_`，附加到互斥量名末尾）与正在运行的旧实例隔离。端口在 8765–8788 内选空闲，必要时回退系统临时端口；服务就绪后写入 `server.port`，退出时删除。
+- **应用窗口**：Windows 按 `FCR_BROWSER_EXE` → Edge → Chrome 在本地 AppData / Program Files 中探测；macOS 按 `FCR_BROWSER_EXE` → `/Applications` 与 `~/Applications` 下的 Chrome / Edge / Brave / Chromium / Vivaldi（`Contents/MacOS/<binary>`，`FCR_BROWSER_EXE` 可指向 `.app` 并读取 `Info.plist` 的 `CFBundleExecutable`）；Linux 用 `shutil.which` 探测。统一使用 `--app=http://127.0.0.1:<port>/?desktop=1 --user-data-dir=<home>/browser-profile --window-size=1600,1000 --no-first-run --disable-background-mode …` 打开独立窗口；macOS 额外加 `--use-mock-keychain --password-store=basic` 防止钥匙串弹窗。关闭窗口后启动器线程 `wait()` 返回，停止 HTTP 服务。macOS 找不到 Chromium 系浏览器时 `open` 打开默认浏览器并用 `osascript` 弹出「好」提示框；其他平台退回 `webbrowser` 并打印提示。
 - **桌面模式 Web 适配**：`app.js` 检测 `desktop=1` 给 `<body>` 添加 `desktop-app`；`app.css` 隐藏网页内模拟 Aero `.titlebar` 并把 `#app.app-window` 行模板改为 `24px 32px minmax(0,1fr) 24px`（菜单栏 / 命令栏 / 工作区 / 状态栏），由 Edge 原生标题栏提供最小化 / 最大化 / 关闭，避免双层标题栏。
+- **macOS 原生对话框**：`fcr/dialogs.py` 在 `sys.platform == "darwin"` 时用 `osascript` 从 stdin 读取 AppleScript，`choose file`（`with multiple selections allowed`）与 `choose folder` 经 argv 传入提示语与初始目录，按行返回 POSIX 路径；退出码 128/非 0（用户取消）或缺少 `osascript` 时返回空。打包时排除 tkinter，因此 macOS 不依赖 tkinter。
 - **诊断参数**：`--no-browser` 只启动服务并保持运行（自动化测试 / 排障用）；日志追加写入 `app.log`。
 - **PyInstaller 打包**：`tools/desktop_entry.py` 调用 `fcr.desktop.main()`；onedir 包 `FlexColorReborn.exe` 位于 `.build\pyi_dist\FlexColorReborn\`，`_internal\` 包含 Python 运行时、numpy / Pillow、`fcr\web` 与 `seed\`；图标来自 `tools/make_icon.py` 自绘的多尺寸 ICO，版本资源由 `tools/version_info.txt` 提供。
 
@@ -262,3 +265,12 @@ v1.3.0 按公开逆向资料（`flexdrum` 的 `docs/re/image-pipeline.md`、`3f-
 - 交互模式显示确认窗体，可选「同时删除用户数据与导出文件（`%LOCALAPPDATA%\FlexColor Reborn`）」，默认不勾选；静默模式 `Uninstall.exe /S [/PURGE]`。
 - 原进程把自身复制到 `%TEMP%\FlexColorReborn_uninstall_<guid>.exe`，以 `/CLEANUP "<安装目录>"`（可选 `/PURGE`）启动后退出；临时副本等待 700 ms，关闭运行中的 `FlexColorReborn` 及本程序专用浏览器窗口，删除快捷方式与注册表，按需删除数据根，随后重试删除安装目录（最多 40 次 × 400 ms）并延迟删除自身。
 - 失败详情追加到 `%TEMP%\FlexColorReborn_uninstall.log`（若无法完全删除目录）。
+
+### 9.4 macOS 打包（`tools/build_macos.py`）
+
+- 只能在 macOS 上运行（PyInstaller 不支持交叉编译）。`.github/workflows/build-macos.yml` 在 `macos-latest`（arm64）与 `macos-15-intel`（x64）上分别执行。
+- `tools/make_icon.py` 在 macOS 调用 `iconutil -c icns` 生成 `assets/flexcolor_reborn.icns`；PyInstaller 以 `--windowed --name "FlexColor Reborn" --icon assets/flexcolor_reborn.icns` 生成 `.app`，`--add-data` 使用 `:` 分隔，`fcr/web` 映射到 `fcr/web`，示例映射到 `seed/assets` 与 `seed/examples`；`fcr/desktop.py` 的 `_resource_dirs()` 会依次检查 `_MEIPASS`、`Contents/MacOS`、`Contents/Resources`、`Contents/Frameworks`。
+- 构建脚本修改 `Contents/Info.plist`：`CFBundleIdentifier=io.github.zhoumengyang17.flexcolor-reborn`、`CFBundleName/CFBundleDisplayName=FlexColor Reborn`、`CFBundleShortVersionString=1.4.4`、`CFBundleVersion=1.4.4`、`CFBundleIconFile=flexcolor_reborn.icns`、`LSMinimumSystemVersion=11.0`、`LSApplicationCategoryType=public.app-category.graphics-design`、`NSHighResolutionCapable=True`、`NSRequiresAquaSystemAppearance=False`，并复制 README / LICENSE / CHANGELOG / THIRD-PARTY-NOTICES / docs 到 `Contents/Resources`。
+- 无 Apple Developer ID：`xattr -cr` 后 `codesign --force --deep --sign -` ad-hoc 签名，`codesign --verify --deep --strict` 校验；因此首次打开需右键 →「打开」或 `xattr -dr com.apple.quarantine "/Applications/FlexColor Reborn.app"`。
+- 产物：`dist/FlexColor Reborn.app`；`ditto -c -k --sequesterRsrc --keepParent` 打包 `FlexColor_Reborn_v1.4.4_macOS_<arch>.zip`（保留符号链接/权限）；`hdiutil create -format UDZO` 生成含 `Applications` 软链接的 `FlexColor_Reborn_v1.4.4_macOS_<arch>.dmg`；`SHA256SUMS_macOS_<arch>.txt` 记录两者 SHA-256。
+- `tools/macos_smoke.py` 在 runner 上直接执行 `.app/Contents/MacOS/FlexColor Reborn --no-browser`，用临时 `FCR_DESKTOP_HOME` 验证示例释放、`/`、`/static/app.js`、`/api/state`（版本 1.4.4、`system_dark` 为布尔值）与 `/api/system-theme`。

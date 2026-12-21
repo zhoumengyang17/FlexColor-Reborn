@@ -2,6 +2,41 @@
 
 本项目遵循语义化版本。所有日期为本地日期（UTC+8）。
 
+## [1.4.4] — 2026-12-21
+
+新增 macOS 本地安装版（Apple Silicon arm64 + Intel x64），Windows 版同步重建为 1.4.4；公开 Release 标签 **v4.8.9.1.2**。界面、经典 FlexColor / Win7 风格与使用逻辑保持不变，显影 / 密度域 / 图库 / 导出算法与 1.4.3 相同。
+
+### 新增：macOS 本地版
+
+- **跨平台桌面壳（`fcr/desktop.py` 重写）**：`app_home()` 按平台选择数据目录（macOS `~/Library/Application Support/FlexColor Reborn`、Linux `XDG_DATA_HOME` 或 `~/.local/share`、Windows 保持 `%LOCALAPPDATA%`，便携版仍写 `FlexColor_Reborn_Data`）；资源探测兼容 PyInstaller macOS `.app` 的 `Contents/Resources` 与 `Contents/Frameworks`（`_MEIPASS`），`seed_root() / prepare_data_root()` 首次运行释放示例且不覆盖用户文件；Windows 保持命名互斥量单实例，macOS/Linux 改用 `fcntl.flock` 文件锁 `instance[-后缀].lock` 并写入 PID。
+- **浏览器应用窗口**：macOS 依次探测 `/Applications` 与 `~/Applications` 下的 Google Chrome、Microsoft Edge、Brave Browser、Chromium、Vivaldi，使用 Chromium `--app=` 独立窗口并附加 `--use-mock-keychain --password-store=basic` 避免钥匙串弹窗；`FCR_BROWSER_EXE` 支持直接指定 `.app`（读取 `Info.plist` 的 `CFBundleExecutable`）。未找到 Chromium 系浏览器时 macOS 用 `open` 打开默认浏览器并弹出 `osascript` 提示框「使用完毕后点击「好」即可退出本地服务」；Linux 用 `shutil.which` 探测常见浏览器。
+- **macOS 原生对话框（`fcr/dialogs.py`）**：新增 `_pick_macos` / `_pick_macos_dir`，通过 `osascript` 的 `choose file`（支持 `multiple selections allowed`，按行返回 POSIX 路径）与 `choose folder` 选择文件/文件夹；用户取消（退出码非 0）返回空，不依赖被打包排除的 tkinter，也不需要辅助功能权限。Windows 原生对话框逻辑保持不变。
+- **系统主题（`fcr/server.py`）**：`system_prefers_dark()` 在 macOS 执行 `defaults read -g AppleInterfaceStyle`（返回 `Dark` 为深色，键不存在/非 0 退出视为浅色，2 秒超时，异常返回 None）；Windows 仍读取 `AppsUseLightTheme`。`/api/system-theme` 与 `/api/state.system_dark` 在 macOS 返回真实系统偏好。
+- **macOS 快捷键与界面（`fcr/web/app.js`、`index.html`）**：新增 `IS_MAC` 检测，macOS 使用 ⌘（`metaKey`）触发 `⌘O` 导入、`⌘S` 另存 3F、`⌘E` 导出；`localizeShortcutLabels()` 在 Mac 上把菜单项 `.mi-key` 与按钮 `title` 中的 `Ctrl+` 动态显示为 `⌘`；Windows/Linux 仍为 Ctrl。帮助 FAQ 更新 macOS 说明并如实写明原厂 848 实机 SCSI 仅 Windows。
+- **图标（`tools/make_icon.py`）**：拆分 `_render_icon()` / `build_icon_1024()`；保存 `assets/icon_1024.png`，macOS 上调用 `iconutil -c icns` 从 iconset（16–1024 @1x/@2x）生成 `assets/flexcolor_reborn.icns`；Windows 上跳过 `.icns` 但重新生成 256 PNG / ICO / favicon。
+- **macOS 打包脚本（`tools/build_macos.py`，新增）**：PyInstaller onedir `--windowed --name "FlexColor Reborn"` 生成 `FlexColor Reborn.app`；写入 `Info.plist`（`CFBundleIdentifier=io.github.zhoumengyang17.flexcolor-reborn`、显示名、版本 1.4.4、`LSMinimumSystemVersion=11.0`、`CFBundleIconFile=flexcolor_reborn.icns`、`NSHighResolutionCapable`、`NSRequiresAquaSystemAppearance=False`），把 README / LICENSE / CHANGELOG / 文档复制到 `Contents/Resources`；`xattr -cr` 后 `codesign --force --deep --sign -` ad-hoc 签名并 `codesign --verify --deep --strict`；用 `ditto -c -k --sequesterRsrc --keepParent` 生成 `.zip`（保留符号链接与权限），用 `hdiutil create -format UDZO` 生成含 `Applications` 软链接的 `.dmg`，输出 `SHA256SUMS_macOS_<arch>.txt`；支持 `--arch arm64|x64`，非 macOS 默认拒绝运行。
+- **macOS 无浏览器冒烟（`tools/macos_smoke.py`，新增）**：校验 `.app` 的 `Info.plist` / 图标 / 可执行文件，带 `--no-browser` 与临时 `FCR_DESKTOP_HOME` 启动，确认释放示例、`GET /`、`/static/app.js`、`/api/state`（版本、`system_dark` 为布尔值）、`/api/system-theme` 正常，并验证进程可正常终止。
+- **CI（`.github/workflows/build-macos.yml`，新增）**：矩阵 `macos-latest`（arm64）与 `macos-15-intel`（x64）；安装依赖与 `pyinstaller==6.22.3`，运行全量单元测试，调用 `tools/build_macos.py --arch <arch>`，运行 `tools/macos_smoke.py`，检查 `file` / `lipo -archs` / `codesign --verify`、用 `ditto -x -k` 解压 zip 再次验签、`hdiutil imageinfo` 检查 dmg，并用 `actions/upload-artifact@v4` 上传 `.zip` / `.dmg` / `SHA256SUMS_macOS_*.txt`。`ci.yml` 单元测试矩阵增加 `macos-latest`。
+- **文档**：README 新增 macOS 安装、Gatekeeper（ad-hoc 签名首次右键打开或 `xattr -dr com.apple.quarantine`）、快捷键、数据目录、构建命令与限制说明；`docs/COMPATIBILITY.md` 更新平台矩阵与 v1.4.4 验证记录；应用内帮助同步。
+
+### 测试与验证
+
+- 新增 `tests/test_macos.py` 19 项（macOS 数据目录 / Linux XDG / 覆盖变量、macOS 浏览器候选、`.app` 覆盖解析、`--app` 参数与 `--use-mock-keychain`、默认浏览器回退与提示、示例释放不覆盖、POSIX 文件锁、`osascript` 多选/文件夹/取消/缺失、`defaults` 深浅色与超时、⌘ 快捷键与帮助/构建脚本/CI 静态契约）。
+- `tests/test_web.py`、`tests/test_scanner.py` 的固件断言仅在提供 `FCR_FIRMWARE_DIR`（本机固件目录）时断言 R185；公开仓库不分发原厂固件时改为显式降级断言，保证 CI 在无固件环境可运行。
+- Windows 11 本机全量单元测试运行 **103 项：101 通过、2 跳过**（其中 POSIX 文件锁 1 项在 macOS/Linux 上执行，因此 macOS 上为 102 通过、1 跳过）。macOS `.app` 构建、签名、冒烟与 zip/dmg 检查由真实 macOS runner 完成。
+- Windows 版 1.4.4 安装包 / 便携版重新构建并与 macOS 产物一起发布到 `v4.8.9.1.2`；v4.8.9.1.1 与本地 1.4.3 历史产物不覆盖、不删除。
+
+## [1.4.3] — 2026-12-21
+
+去色罩灰点吸管（对应 Photoshop 色阶/曲线灰点流程）+ 画面标记 / 清除 + 原理帮助同步。继续保留原版 Hasselblad FlexColor / Windows 7 老电脑经典 UI 造型、三态主题与既有显影/图库/导出内核。
+
+### 新增
+
+- `fcr/density.py`：`DensityCorrection` 新增 `GrayPoint`、`GrayPointXY`、`HasGrayPoint`；`sample_patch(kind="gray")` 取预览小片三通道中位数并拒绝过暗/高光溢出（中文错误 → API 400）；`clear_gray_point()` 只清除灰点；`gray_point_state()` 按 Rec.709 亮度守恒推导三通道增益 \(g_c=\mathrm{clip}(Y/p_c,0.20,5.00)\)，Cineon10 用等效率值平移；`render_density()` 应用增益，`analyze()` 返回 `gray` 摘要。
+- `fcr/server.py`：`density_sample` 支持 `kind="gray"` 与 Mirror 坐标翻转；新增 `density_clear_gray()` 与 `POST /api/density/gray/clear`。
+- 界面：去色罩面板新增「吸取灰点」「清除灰点」、状态行 `#density-gray-status` 与画面黄色十字圆圈标记 `#gray-marker`；浅色/深色主题样式同步；内置帮助新增《可选补充：灰点吸管（对应 Photoshop 色阶/曲线流程）》，`docs/DENSITY_PRINCIPLES.md` 同步为十二节。
+- 验证：Windows 本机单元测试 **85 项通过**；Edge headless + CDP 界面冒烟 **65 项通过**（19 张截图，新增 `22_density_gray_point.png`）；v1.4.3 Windows 安装/便携/E2E 验收通过（历史产物原样保留）。
+
 ## [1.4.2] — 2026-12-21
 
 原生导入对话框修复 + 浅色 / 深色 / 自适应（跟随系统）三态外观主题。继续保留原版 Hasselblad FlexColor / Windows 7 老电脑经典 UI 造型与布局，显影、密度域、图库与导出内核未改动。

@@ -1,4 +1,4 @@
-"""本机原生文件对话框（Windows 系统 API；其他平台退回 tkinter）。
+"""本机原生文件对话框（Windows 系统 API / macOS osascript / 其他平台退回 tkinter）。
 
 提供三类现代导入/导出所需的入口：
 - pick_open_file / pick_open_files：打开 3F / 16-bit TIFF（支持多选）
@@ -8,6 +8,8 @@
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -26,6 +28,8 @@ def pick_open_files(title: str = "导入照片（可多选）",
     """弹出系统打开文件对话框，返回所选路径列表；取消返回空列表。"""
     if os.name == "nt":
         return _pick_win32(title, initial_dir, multiple)
+    if sys.platform == "darwin":
+        return _pick_macos(title, initial_dir, multiple)
     return _pick_tk(title, initial_dir, multiple)
 
 
@@ -41,6 +45,8 @@ def pick_directory(title: str = "选择文件夹",
     """弹出系统文件夹选择框并返回目录路径；取消返回 None。"""
     if os.name == "nt":
         return _pick_dir_win32(title, initial_dir)
+    if sys.platform == "darwin":
+        return _pick_macos_dir(title, initial_dir)
     return _pick_dir_tk(title, initial_dir)
 
 
@@ -434,7 +440,99 @@ def _pick_dir_win32(title: str, initial_dir: str | Path | None) -> str | None:
 
 
 # ---------------------------------------------------------------------------
-# tkinter 兜底（非 Windows 或系统 API 异常）
+# macOS 原生实现（AppleScript/osascript，可从 HTTP 工作线程安全调用）
+# ---------------------------------------------------------------------------
+
+_MAC_CHOOSE_FILE = r'''on run argv
+  set promptText to item 1 of argv
+  set startDir to item 2 of argv
+  set allowMultiple to item 3 of argv
+  if startDir is "" then
+    if allowMultiple is "1" then
+      set chosen to choose file with prompt promptText with multiple selections allowed
+    else
+      set chosen to choose file with prompt promptText
+    end if
+  else
+    if allowMultiple is "1" then
+      set chosen to choose file with prompt promptText default location (POSIX file startDir) with multiple selections allowed
+    else
+      set chosen to choose file with prompt promptText default location (POSIX file startDir)
+    end if
+  end if
+  set outText to ""
+  if class of chosen is list then
+    repeat with f in chosen
+      set outText to outText & (POSIX path of f) & linefeed
+    end repeat
+  else
+    set outText to POSIX path of chosen
+  end if
+  return outText
+end run
+'''
+
+_MAC_CHOOSE_FOLDER = r'''on run argv
+  set promptText to item 1 of argv
+  set startDir to item 2 of argv
+  if startDir is "" then
+    set chosen to choose folder with prompt promptText
+  else
+    set chosen to choose folder with prompt promptText default location (POSIX file startDir)
+  end if
+  return POSIX path of chosen
+end run
+'''
+
+
+def _run_osascript(script: str, args: list[str]) -> str | None:
+    """运行 osascript；用户取消（退出码非 0）或环境缺少 osascript 时返回 None。"""
+    try:
+        proc = subprocess.run(
+            ["osascript", "-", *args],
+            input=script,
+            text=True,
+            capture_output=True,
+        )
+    except Exception:  # noqa: BLE001
+        return None
+    if proc.returncode != 0:
+        return None
+    return proc.stdout
+
+
+def _pick_macos(title: str, initial_dir: str | Path | None, multiple: bool) -> list[str]:
+    start = _initial_dir_text(initial_dir) or ""
+    out = _run_osascript(_MAC_CHOOSE_FILE, [title, start, "1" if multiple else "0"])
+    if not out:
+        return []
+    paths: list[str] = []
+    for line in out.splitlines():
+        raw = line.strip()
+        if raw:
+            try:
+                paths.append(str(Path(raw).expanduser()))
+            except Exception:  # noqa: BLE001
+                paths.append(raw)
+    return paths
+
+
+def _pick_macos_dir(title: str, initial_dir: str | Path | None) -> str | None:
+    start = _initial_dir_text(initial_dir) or ""
+    out = _run_osascript(_MAC_CHOOSE_FOLDER, [title, start])
+    if not out:
+        return None
+    raw = out.strip().splitlines()[0].strip() if out.strip() else ""
+    if not raw:
+        return None
+    try:
+        return str(Path(raw).expanduser())
+    except Exception:  # noqa: BLE001
+        return raw
+
+
+# ---------------------------------------------------------------------------
+# tkinter 兜底（非 Windows / macOS 或系统 API 异常）
 # ---------------------------------------------------------------------------
 
 def _pick_tk(title: str, initial_dir: str | Path | None, multiple: bool) -> list[str]:

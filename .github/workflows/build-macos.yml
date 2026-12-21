@@ -1,0 +1,78 @@
+name: Build macOS
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build-macos:
+    name: macOS ${{ matrix.arch }} (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-latest
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install "pyinstaller==6.22.3"
+
+      - name: Show runner architecture
+        run: |
+          uname -a
+          python -c "import platform; print(platform.machine(), platform.platform())"
+          sw_vers
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Build macOS app, zip and dmg
+        run: python tools/build_macos.py --arch ${{ matrix.arch }}
+
+      - name: Smoke test built app (headless)
+        run: python tools/macos_smoke.py "dist/FlexColor Reborn.app"
+
+      - name: Inspect artifacts
+        run: |
+          ls -lh dist
+          file "dist/FlexColor Reborn.app/Contents/MacOS/FlexColor Reborn"
+          lipo -archs "dist/FlexColor Reborn.app/Contents/MacOS/FlexColor Reborn"
+          codesign --verify --deep --strict --verbose=2 "dist/FlexColor Reborn.app"
+          cat dist/SHA256SUMS_macOS_${{ matrix.arch }}.txt
+          mkdir -p /tmp/fcr_zip_check
+          ditto -x -k "dist/FlexColor_Reborn_v"*_macOS_${{ matrix.arch }}.zip /tmp/fcr_zip_check
+          test -x "/tmp/fcr_zip_check/FlexColor Reborn.app/Contents/MacOS/FlexColor Reborn"
+          codesign --verify --deep --strict --verbose=2 "/tmp/fcr_zip_check/FlexColor Reborn.app"
+          hdiutil imageinfo dist/FlexColor_Reborn_v*_macOS_${{ matrix.arch }}.dmg > /tmp/fcr_dmg_info.txt
+          head -n 20 /tmp/fcr_dmg_info.txt
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: FlexColor-Reborn-macOS-${{ matrix.arch }}
+          if-no-files-found: error
+          retention-days: 30
+          path: |
+            dist/FlexColor_Reborn_v*_macOS_${{ matrix.arch }}.zip
+            dist/FlexColor_Reborn_v*_macOS_${{ matrix.arch }}.dmg
+            dist/SHA256SUMS_macOS_${{ matrix.arch }}.txt

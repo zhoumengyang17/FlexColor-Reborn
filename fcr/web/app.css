@@ -1583,6 +1583,54 @@ body.has-file-ui .empty-state { display: none; }
   box-shadow: inset 0 0 0 1px #ffffff;
   font-weight: bold;
 }
+
+.density-gray-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  margin: 0 0 4px;
+}
+.density-gray-status {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 4px;
+  border: 1px solid #b8b8b8;
+  background: #f8f8f8;
+  color: #4a4a4a;
+  font-size: 10px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.density-gray-status.on { border-color: #3f76a8; background: #e7f1fb; color: #173a5e; }
+.density-gray-status.warn { border-color: #b8862d; background: #fdf3d6; color: #7a4a0c; }
+.density-gray-row .btn.tiny { flex: none; height: 20px; }
+.density-gray-row .btn.tiny:disabled { color: #8a8a8a; }
+
+.gray-point-marker {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  z-index: 10;
+  pointer-events: none;
+  box-sizing: border-box;
+  border: 2px solid #ffcf4a;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #111111, inset 0 0 0 1px #111111, 0 0 4px rgba(0, 0, 0, .7);
+}
+.gray-point-marker[hidden] { display: none !important; }
+.gray-point-marker::before,
+.gray-point-marker::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  background: #ffcf4a;
+  box-shadow: 0 0 0 1px #111111;
+}
+.gray-point-marker::before { width: 2px; height: 26px; margin: -13px 0 0 -1px; }
+.gray-point-marker::after { width: 26px; height: 2px; margin: -1px 0 0 -13px; }
+
 .density-codes {
   margin: 4px 0 5px;
   padding: 3px 5px;
@@ -2768,6 +2816,9 @@ html[data-theme="dark"] .clean-banner { background: #242424; border-color: #4848
 html[data-theme="dark"] .density-pill { background: #262626; border-color: #555555; color: #c8c8c8; }
 html[data-theme="dark"] .density-pill.on { border-color: #4d86b8; background: #1f3a56; color: #bfe0ff; }
 html[data-theme="dark"] .density-pick.active { background: #3d3219; border-color: #b8862d; box-shadow: inset 0 0 0 1px #5c4a22; color: #ffe9b8; }
+html[data-theme="dark"] .density-gray-status { border-color: #484848; background: #242424; color: #bdbdbd; }
+html[data-theme="dark"] .density-gray-status.on { border-color: #4d86b8; background: #1f3a56; color: #bfe0ff; }
+html[data-theme="dark"] .density-gray-status.warn { border-color: #8d7533; background: #38311c; color: #ead8a4; }
 html[data-theme="dark"] .density-codes { border-color: #484848; background: #1a1a1a; color: #cccccc; }
 html[data-theme="dark"] .density-canvas-wrap { border-color: #444444; box-shadow: inset 1px 1px 0 #111111, 0 1px 0 #3a3a3a; }
 html[data-theme="dark"] .density-axis-note { color: #9c9c9c; }

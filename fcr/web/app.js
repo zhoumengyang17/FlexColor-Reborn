@@ -8,6 +8,7 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const IS_MAC = /Mac|iPhone|iPad|iPod/i.test((navigator.platform || '') + ' ' + (navigator.userAgent || ''));
 
   const fmtSigned = (v) => { const n = Math.round(Number(v) || 0); return n > 0 ? `+${n}` : String(n); };
   const fmtInt = (v) => String(Math.round(Number(v) || 0));
@@ -193,7 +194,7 @@
         state.systemDark = rep.system_dark;
         if (state.themeMode === 'auto') applyThemeVisual();
       }
-    } catch (e) { /* 非 Windows 或接口不可用时继续用 matchMedia */ }
+    } catch (e) { /* 系统主题接口不可用时继续用 matchMedia */ }
   }
 
   function syncThemeFromState(st) {
@@ -214,7 +215,7 @@
       const onChange = () => {
         if (state.themeMode !== 'auto') return;
         applyThemeVisual();          // 先用浏览器 matchMedia 立即切换
-        refreshSystemTheme();        // 再核对 Windows 系统主题（桌面版更准确）
+        refreshSystemTheme();        // 再核对系统主题（Windows 注册表 / macOS defaults，桌面版更准确）
       };
       if (mq.addEventListener) mq.addEventListener('change', onChange);
       else if (mq.addListener) mq.addListener(onChange);
@@ -420,6 +421,7 @@
       FitToCineonBase: true,
       RawBase: [0, 0, 0], RawWhite: [0, 0, 0], HasBase: false, HasWhite: false,
       Dmin: [0, 0, 0], Dmax: [0, 0, 0],
+      GrayPoint: [0, 0, 0], GrayPointXY: [0, 0], HasGrayPoint: false,
       Exposure: 0.0, Contrast: 0.0, Saturation: 0.0, Temperature: 0.0, Tint: 0.0, Note: '',
     };
   }
@@ -443,10 +445,12 @@
       c.DensityCorrection = makeDensityCfg(false);
     }
     const d = c.DensityCorrection;
-    for (const k of ['ChannelGain', 'ChannelShift', 'Blackpoint']) {
+    for (const k of ['ChannelGain', 'ChannelShift', 'Blackpoint', 'GrayPoint']) {
       if (!Array.isArray(d[k])) d[k] = [0, 0, 0];
       while (d[k].length < 3) d[k].push(0);
     }
+    if (!Array.isArray(d.GrayPointXY)) d.GrayPointXY = [0, 0];
+    while (d.GrayPointXY.length < 2) d.GrayPointXY.push(0);
     return d;
   }
 
@@ -551,11 +555,47 @@
           `<span class="${warn ? 'warn' : ''}">区间外：&lt;95 ${pct(d.clip_low)} · &gt;685 ${pct(d.clip_high)} · 0 ${pct(d.clip_black)} · 1023 ${pct(d.clip_max)}</span>`;
       }
     }
+    const grayInfo = (d && d.gray) ? d.gray : null;
+    const graySel = !!(grayInfo && grayInfo.enabled);
+    const grayBefore = (grayInfo && grayInfo.before_rgb ? grayInfo.before_rgb : [0, 0, 0]).join('/');
+    const grayAfter = (grayInfo && grayInfo.after_rgb ? grayInfo.after_rgb : [0, 0, 0]).join('/');
+    const grayStatus = $('#density-gray-status');
+    if (grayStatus) {
+      if (graySel) {
+        const gs = grayInfo.gains || [1, 1, 1];
+        const res = Number(grayInfo.residual || 0);
+        let tail = '（已中性）';
+        if (grayInfo.clamped) tail = '（增益触顶，建议换一个更亮的中性灰点）';
+        else if (!grayInfo.balanced || res > 2) tail = `（残差 ${res} 码，可换更中性的区域）`;
+        grayStatus.textContent = `灰点：R×${Number(gs[0]).toFixed(3)} G×${Number(gs[1]).toFixed(3)} B×${Number(gs[2]).toFixed(3)} · ${grayBefore} → ${grayAfter}${tail}`;
+        grayStatus.classList.add('on');
+        grayStatus.classList.toggle('warn', !grayInfo.balanced);
+        grayStatus.title = '灰点中性平衡：按当前密度/显影设置动态推导的三通道线性增益；8-bit 读数仅作界面诊断。';
+      } else {
+        grayStatus.textContent = '灰点平衡：未取样（可选；残留偏色时使用）';
+        grayStatus.classList.remove('on', 'warn');
+        grayStatus.title = '点击“吸取灰点”后，在画面中点击应为中性灰的区域；类似 Photoshop 色阶灰点吸管。';
+      }
+    }
+    const grayClear = $('#density-pick-clear-gray');
+    if (grayClear) grayClear.disabled = !graySel || !state.file;
+    const marker = $('#gray-marker');
+    if (marker) {
+      if (graySel && state.file) {
+        marker.hidden = false;
+        marker.style.left = `${clamp(Number(grayInfo.x) || 0, 0, 1) * 100}%`;
+        marker.style.top = `${clamp(Number(grayInfo.y) || 0, 0, 1) * 100}%`;
+        marker.title = `灰点取样位置（中性灰参考）· 8-bit ${grayBefore} → ${grayAfter}`;
+      } else {
+        marker.hidden = true;
+      }
+    }
     const pickHint = $('#density-pick-hint');
     if (pickHint) {
       if (state.densityPicker === 'base') pickHint.textContent = '正在吸取片基：请在中央画面上点击未曝光的橙色片基边缘（按 Esc 取消）。';
       else if (state.densityPicker === 'white') pickHint.textContent = '正在吸取白场：请在中央画面上点击 90% 漫射白 / 高光参考（按 Esc 取消）。';
-      else pickHint.textContent = '点击“吸取片基”后在画面里点选未曝光片基（必须让片基露出，成片再裁掉）；再点“吸取白场”选取高光参考。未取样时自动使用 0.5% / 99.5% 密度百分位。';
+      else if (state.densityPicker === 'gray') pickHint.textContent = '正在吸取灰点：请在中央画面上点击应为中性灰的区域（灰卡、水泥地、白墙阴影等；避开纯白高光与纯黑暗部，按 Esc 取消）。';
+      else pickHint.textContent = '点击“吸取片基”后在画面里点选未曝光片基（必须让片基露出，成片再裁掉）；再点“吸取白场”选取高光参考；若仍有残留偏色，用“吸取灰点”点选中性灰区域，自动把该点校成 R=G=B。未取样时自动使用 0.5% / 99.5% 密度百分位。';
     }
 
     const sel = $('#density-roll-select');
@@ -714,6 +754,7 @@
     updateDensityPickerUi();
     if (state.densityPicker === 'base') toast('请在画面上点击未曝光片基（Dmin → 95）', 'info', 2400);
     else if (state.densityPicker === 'white') toast('请在画面上点击 90% 漫射白 / 高光参考（Dmax → 685）', 'info', 2400);
+    else if (state.densityPicker === 'gray') toast('请在画面上点击中性灰参考（灰卡 / 水泥地 / 白墙阴影）', 'info', 2600);
   }
 
   async function onDensityCanvasClick(ev) {
@@ -729,7 +770,10 @@
     ev.stopPropagation();
     state.densityPicker = null;
     updateDensityPickerUi();
-    await runDensityAction('/api/density/sample', { kind, x, y }, kind === 'base' ? '片基已取样：三通道 Dmin → 95' : '白场已取样：三通道 Dmax → 685');
+    const pickedMsg = kind === 'base' ? '片基已取样：三通道 Dmin → 95'
+      : kind === 'white' ? '白场已取样：三通道 Dmax → 685'
+        : '灰点已取样：已按中性灰目标校正三通道偏色';
+    await runDensityAction('/api/density/sample', { kind, x, y }, pickedMsg);
   }
 
   async function runDensityAction(path, body, okMsg) {
@@ -2835,7 +2879,7 @@
         if (e.key === 'ArrowLeft') { e.preventDefault(); navigateLibrary(-1); return; }
         if (e.key === 'ArrowRight') { e.preventDefault(); navigateLibrary(1); return; }
       }
-      if (!modalOpen && !typing && e.ctrlKey && !e.altKey) {
+      if (!modalOpen && !typing && ((IS_MAC && e.metaKey && !e.ctrlKey && !e.altKey) || (!IS_MAC && e.ctrlKey && !e.altKey && !e.metaKey))) {
         const k = e.key.toLowerCase();
         if (k === 'o') { e.preventDefault(); openModal('modal-open'); }
         else if (k === 's' && state.file) { e.preventDefault(); runSave3f(); }
@@ -2919,6 +2963,8 @@
       e.stopPropagation();
       toggleDensityPicker(b.dataset.densityPick);
     }));
+    const densityClearGray = $('#density-pick-clear-gray');
+    if (densityClearGray) densityClearGray.addEventListener('click', () => runDensityAction('/api/density/gray/clear', {}, '已清除灰点校准'));
     const canvasWrap = $('#canvas-wrap');
     if (canvasWrap) canvasWrap.addEventListener('click', onDensityCanvasClick, true);
     $$('[data-density-bind]').forEach((inp) => {
@@ -3225,12 +3271,22 @@
   // ======================================================================
   // 启动
   // ======================================================================
+  function localizeShortcutLabels() {
+    if (!IS_MAC) return;
+    $$('.mi-key').forEach((el) => { el.textContent = el.textContent.replace(/Ctrl\+/g, '⌘'); });
+    $$('[title]').forEach((el) => {
+      const t = el.getAttribute('title');
+      if (t && t.includes('Ctrl+')) el.setAttribute('title', t.replace(/Ctrl\+/g, '⌘'));
+    });
+  }
+
   async function init() {
-    // 桌面安装版通过 Edge/Chrome 应用窗口承载，系统自带原生标题栏，
+    // 桌面安装版通过 Edge/Chrome/Chromium 应用窗口承载，系统自带原生标题栏，
     // 此时隐藏网页内模拟的 Aero 标题栏，避免出现两层标题栏。
     if (new URLSearchParams(location.search).get('desktop') === '1') {
       document.body.classList.add('desktop-app');
     }
+    localizeShortcutLabels();
     initThemeSystem();
     bindStaticEvents();
     updateOutputFormatUi();

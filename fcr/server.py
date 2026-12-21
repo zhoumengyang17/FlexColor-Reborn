@@ -142,22 +142,34 @@ THEME_MODES = ("light", "dark", "auto")
 
 
 def system_prefers_dark() -> bool | None:
-    """读取 Windows 系统应用深浅色偏好；非 Windows 或读取失败返回 None。"""
-    if os.name != "nt":
-        return None
-    try:
-        import winreg
-        key = winreg.OpenKey(
-            winreg.HKEY_CURRENT_USER,
-            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
-        )
+    """读取系统应用深浅色偏好（Windows 注册表 / macOS defaults）；失败返回 None。"""
+    if sys.platform == "darwin":
         try:
-            value, _ = winreg.QueryValueEx(key, "AppsUseLightTheme")
-        finally:
-            winreg.CloseKey(key)
-        return int(value) == 0
-    except Exception:
-        return None
+            proc = subprocess.run(
+                ["defaults", "read", "-g", "AppleInterfaceStyle"],
+                capture_output=True, text=True, timeout=2.0,
+            )
+            if proc.returncode == 0:
+                return proc.stdout.strip().lower() == "dark"
+            # macOS 浅色模式下该键不存在（defaults 返回非 0）
+            return False
+        except Exception:
+            return None
+    if os.name == "nt":
+        try:
+            import winreg
+            key = winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER,
+                r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+            )
+            try:
+                value, _ = winreg.QueryValueEx(key, "AppsUseLightTheme")
+            finally:
+                winreg.CloseKey(key)
+            return int(value) == 0
+        except Exception:
+            return None
+    return None
 
 
 class AppState:
@@ -1251,20 +1263,38 @@ class AppState:
 
     def density_sample(self, kind: str, x: float, y: float) -> dict[str, Any]:
         corr, desc = self._current()
+        corr = copy.deepcopy(corr)
         if not density.is_enabled(corr):
             cfg = density.default_density(True)
             if self.file_info and self.file_info.get("kind") == "tiff":
                 cfg["InputSpace"] = "AdobeRGB"
             corr["DensityCorrection"] = cfg
-        if bool(desc.get("Mirror", False)):
-            x = 1.0 - float(x)
+        x_disp, y_disp = float(x), float(y)
+        mirror = bool(desc.get("Mirror", False))
+        if mirror:
+            x = 1.0 - x_disp
         try:
-            density.sample_patch(self.base_raw_preview, corr, self.raw_max, float(x), float(y), kind)
+            cfg = density.sample_patch(self.base_raw_preview, corr, self.raw_max,
+                                       x, y, kind)
         except ValueError as exc:
             raise ApiError(str(exc), 400)
+        if kind == "gray" and mirror:
+            # 灰点坐标按显示方向保存，供界面在预览图上绘制标记。
+            cfg["GrayPointXY"] = [float(x_disp), float(y_disp)]
+            corr["DensityCorrection"] = cfg
         self._with_corr(corr)
         self._render_preview()
         return self.state()
+
+    def density_clear_gray(self) -> dict[str, Any]:
+        corr, _desc = self._current()
+        corr = copy.deepcopy(corr)
+        density.clear_gray_point(corr)
+        self._with_corr(corr)
+        self._render_preview()
+        st = self.state()
+        st["toast"] = "已清除灰点校准"
+        return st
 
     def density_save_roll(self, name: str) -> dict[str, Any]:
         corr, _desc = self._current()
@@ -1827,6 +1857,8 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/density/sample":
             self._json(st.density_sample(str(body.get("kind", "base")),
                                          float(body.get("x", 0.5)), float(body.get("y", 0.5))))
+        elif path == "/api/density/gray/clear":
+            self._json(st.density_clear_gray())
         elif path == "/api/density/roll/save":
             self._json(st.density_save_roll(str(body.get("name", ""))))
         elif path == "/api/density/roll/apply":

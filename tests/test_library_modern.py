@@ -1,4 +1,4 @@
-"""v1.4.2 经典柔光外观 + 三态主题 + 现代图库 / 批量自动校正 / 批量导出 / JPEG 质量回归测试。"""
+"""v1.4.3 经典外观 + 三态主题 + 现代图库 + 灰点吸管 / 批量自动校正 / 批量导出 / JPEG 质量回归测试。"""
 from __future__ import annotations
 
 import json
@@ -104,8 +104,8 @@ class ModernLibraryHttpTests(unittest.TestCase):
     def test_01_initial_state_static_contract_and_version(self):
         status, st = get_json(self.base + "/api/state")
         self.assertEqual(status, 200)
-        self.assertEqual(__version__, "1.4.2")
-        self.assertEqual(st["app"]["version"], "1.4.2")
+        self.assertEqual(__version__, "1.4.4")
+        self.assertEqual(st["app"]["version"], "1.4.4")
         self.assertEqual(st["library_count"], 1)
         self.assertEqual(st["active_id"], st["library"][0]["id"])
         self.assertTrue(st["library"][0]["active"])
@@ -129,7 +129,10 @@ class ModernLibraryHttpTests(unittest.TestCase):
                        'id="btn-batch-export"', 'id="modal-batch-export"', 'id="modal-confirm"',
                        'id="btn-export-top"', 'id="btn-theme-cycle"', 'id="btn-theme-label"',
                        'data-cmd="theme-light"', 'data-cmd="theme-dark"', 'data-cmd="theme-auto"',
-                       'data-theme="light"', 'data-theme-mode="light"', 'v1.4.2'):
+                       'data-theme="light"', 'data-theme-mode="light"', 'v1.4.4',
+                       'id="density-pick-gray"', 'id="density-pick-clear-gray"',
+                       'id="density-gray-status"', 'id="gray-marker"',
+                       'data-density-pick="gray"'):
             self.assertIn(marker, html, marker)
         # 经典 Win7/FlexColor 视觉契约：浅灰面板、Aero 蓝标题栏、经典凸起按钮、白底直方图
         for token in ("--face: #f0f0f0", "body.classic-ui #app.app-window",
@@ -148,8 +151,14 @@ class ModernLibraryHttpTests(unittest.TestCase):
         for theme_token in ('html[data-theme="dark"]', '--face: #2b2b2b', '.theme-item', '.theme-cycle'):
             self.assertIn(theme_token, css, theme_token)
         for js_token in ("/api/theme", "/api/system-theme", "fcr.themeMode", "cycleThemeMode",
-                         "initThemeSystem", "data-theme-mode"):
+                         "initThemeSystem", "data-theme-mode", "/api/density/gray/clear",
+                         "dataset.densityPick", "densityClearGray", "gray-marker"):
             self.assertIn(js_token, js, js_token)
+        # 灰点吸管：仪表盘样式、深色覆盖与原理帮助均存在
+        self.assertIn(".gray-point-marker", css)
+        self.assertIn(".density-gray-status", css)
+        self.assertIn("灰点吸管", html)
+        self.assertIn("helpx.adobe.com", html)
 
     # ---- 多选 / 文件夹导入 ----
     def test_02_import_folder_multi_and_thumbnails(self):
