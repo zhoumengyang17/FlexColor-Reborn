@@ -1,6 +1,27 @@
 # Changelog
 
-历史条目保留当时的 `1.4.x` 内部版本号；自 `4.8.9.1.3` 起，版本号开始使用哈苏原版 FlexColor 追加一位的版本线；Windows 沿用哈苏官方 Windows 最终版 4.8.9.1，macOS 沿用哈苏官方 macOS 最终版 4.8.13。当前版本为 Windows **`4.8.9.1.5`** / macOS **`4.8.13.4`**（Release **`v4.8.13.4`**）。所有日期为本地日期（UTC+8）。
+历史条目保留当时的 `1.4.x` 内部版本号；自 `4.8.9.1.3` 起，版本号开始使用哈苏原版 FlexColor 追加一位的版本线；Windows 沿用哈苏官方 Windows 最终版 4.8.9.1，macOS 沿用哈苏官方 macOS 最终版 4.8.13。当前版本为 Windows **`4.8.9.1.6`** / macOS **`4.8.13.5`**（Release **`v4.8.13.5`**）。所有日期为本地日期（UTC+8）。
+
+## [macOS 4.8.13.5 / Windows 4.8.9.1.6] — 2026-12-22
+
+**16-bit PNG 无损导出补全版**：用户指出 PNG 导出也只支持 8-bit 后，解除 PNG 16-bit 限制。PNG 规范只定义每通道 8 / 16-bit（没有原生 10-bit），而 Pillow 不能直接写出 16-bit RGB PNG；本版新增零依赖 `fcr/pngio.py` 按 PNG 规范写出大端 16-bit RGB / 灰度样本（IHDR `bit_depth=16`、`color_type=2/0`）、sRGB ICC（iCCP）、DPI（pHYs）与流式分块 IDAT。Windows 版递增至 **`4.8.9.1.6`**、macOS 版递增至 **`4.8.13.5`**，GitHub Release 标签 **`v4.8.13.5`**。
+
+### 新增与改进
+
+- **16-bit PNG 写出器**：新增 `fcr/pngio.py`（`write_png16()` 与 `png_header()` 诊断工具）。支持 H×W 灰度或 H×W×3 RGB、uint16 / 浮点输入裁剪取整、大端 16-bit 样本、每行 None filter、CRC、iCCP、pHYs、zlib 流式多 IDAT 写出；文件先写临时文件再原子替换，异常自动清理。
+- **单张、批量与 CLI 导出**：`fcr/server.py` 的 `export_image()` 与 `fcr/cli.py` 的 `develop` 在 `format=png, bits=16` 时走 `pngio.write_png16()`，`bits` 返回 16、`note` 提示每通道 16-bit 无损与体积；`batch_export()` 直接复用同一路径。JPEG 仍固定 8-bit，提示改为「16-bit 请选择 TIFF 或 PNG」；PNG 8-bit 继续走 Pillow。
+- **界面与交互**：`fcr/web/app.js` 的单张输出面板与批量导出弹窗中，16-bit 只在 JPEG 下禁用，PNG 可选 8 / 16-bit；从 PNG 16-bit 切回 JPEG 自动回落 8-bit 并禁用 16-bit；提示与按钮摘要同步显示 PNG 16-bit。`fcr/web/index.html` 的静态提示、关于对话框能力/边界说明与帮助第八节同步改为 TIFF / PNG 8 / 16-bit。
+- **八语言同步**：`build_catalog.py` 新增 11 条导出文案人工翻译（zh-TW / en / ja / ar / fr / ru / es），并更新帮助 `help-s8` 16-bit 条目；重建后的 `i18n-data.js` 为 7 目标语言 × 941 条 strings + 13 blocks，无结构警告。
+- **测试**：新增 `tests/test_png16.py`（RGB / 灰度字节级回读、ICC / DPI 块、CRC、浮点裁剪、无效形状拒绝）；`tests/test_web.py` 扩展 PNG 16-bit RGB 与灰度 API 检查（`bits=16`、`icc`、IHDR 位深/颜色类型、体积大于 8-bit）；`tools/ui_smoke.py` 新增批量导出 PNG 16-bit 可选与切回 JPEG 自动 8-bit 检查。
+
+### 测试与验证
+
+- **单元测试**：Windows 11 本机 `pytest tests` → **109 passed, 2 skipped**；`node --check` 通过 `app.js`、`i18n.js`、`i18n-data.js`。
+- **CLI**：`python -m fcr develop examples/demo_848.fff --format png --bits 8` → 4.75 MB；`--bits 16` → 17.90 MB，IHDR `bit_depth=16 / color_type=2 / channels=3`。
+- **真实浏览器 UI 冒烟**：`tools/ui_smoke.py` → **69 / 69 通过**，无未捕获 JS 异常，19 张当前 `4.8.9.1.6` 截图（含 PNG 16-bit 可选与 JPEG 16-bit 禁用检查）。
+- **多语言 E2E**：无头 Edge 八语言切换输出 `E2E OK`；新增 11 条导出文案与帮助 `help-s8` 在 7 个目标语言中全部存在且无占位符缺失。
+- **Windows 产物**：重新构建 `FlexColor_Reborn_Setup_v4.8.9.1.6.exe`、`FlexColor_Reborn_Portable_v4.8.9.1.6.exe`、`FlexColor_Reborn_Portable_v4.8.9.1.6.zip`；静默安装版与单文件便携版实测 `/api/state` 版本 `4.8.9.1.6`，通过 `/api/export` 导出 16-bit PNG 校验 IHDR 位深 16 / RGB，静默卸载清理干净。macOS arm64 / x64 由 `Build macOS` 工作流构建、签名与冒烟；Release 全部附件实际下载校验 SHA-256、ZIP 结构与下载链接。
+- **版本号同步**：`fcr/__init__.py`、`tools/version_info.txt`、`tools/installer/Setup.cs`、`Uninstall.cs`、`tools/build_macos.py`、`tools/macos_smoke.py`、`tests/test_library_modern.py`、Issue 模板、README（中英）、`SECURITY.md`、`docs/ARCHITECTURE.md`、`docs/COMPATIBILITY.md` 与当前版本条目同步更新；历史 Release 条目保持原样。
 
 ## [macOS 4.8.13.4 / Windows 4.8.9.1.5] — 2026-12-22
 

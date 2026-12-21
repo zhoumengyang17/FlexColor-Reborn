@@ -1023,7 +1023,7 @@ class Runner:
                 openVisible: q('#batch-open-dir')?.offsetParent !== null,
               };
             })()""")
-            self.check("批量导出默认 JPEG · Q98 · 4:4:4，16-bit 仅 TIFF 可选",
+            self.check("批量导出默认 JPEG · Q98 · 4:4:4，JPEG 禁用 16-bit",
                        batch_ui["format"] == "jpg" and batch_ui["bits"] == "8" and batch_ui["bit16disabled"]
                        and batch_ui["quality"] == "98" and batch_ui["qualityVal"] == "98"
                        and "4:4:4" in batch_ui["hint"] and "JPEG" in batch_ui["startLabel"]
@@ -1031,6 +1031,32 @@ class Runner:
                        and not batch_ui["openVisible"],
                        batch_ui)
             self.shot(cdp, "17_batch_export_modal.png")
+            png16_ui = cdp.js("""(() => {
+              const q = s => document.querySelector(s);
+              q('#batch-format-seg button[data-format="png"]').click();
+              const b16 = q('#batch-bits-seg button[data-bits="16"]');
+              const pngBefore = { disabled: !!b16.disabled, hint: (q('#batch-bits-hint')?.textContent || '') };
+              b16.click();
+              const pngAfter = {
+                bits: q('#batch-bits-seg button.active')?.dataset.bits || '',
+                hint: (q('#batch-bits-hint')?.textContent || ''),
+                label: (q('#batch-start-label')?.textContent || '').trim(),
+                disabled: !!b16.disabled,
+              };
+              q('#batch-format-seg button[data-format="jpg"]').click();
+              const jpgAfter = {
+                bits: q('#batch-bits-seg button.active')?.dataset.bits || '',
+                disabled: !!q('#batch-bits-seg button[data-bits="16"]')?.disabled,
+              };
+              return { pngBefore, pngAfter, jpgAfter };
+            })()""")
+            self.check("批量导出 PNG 支持 16-bit，切回 JPEG 自动回到 8-bit 并禁用 16-bit",
+                       not png16_ui["pngBefore"]["disabled"] and "16-bit" in png16_ui["pngBefore"]["hint"]
+                       and not png16_ui["pngAfter"]["disabled"] and png16_ui["pngAfter"]["bits"] == "16"
+                       and "16-bit" in png16_ui["pngAfter"]["hint"] and "PNG" in png16_ui["pngAfter"]["label"]
+                       and "16-bit" in png16_ui["pngAfter"]["label"]
+                       and png16_ui["jpgAfter"]["bits"] == "8" and png16_ui["jpgAfter"]["disabled"],
+                       png16_ui)
             cdp.js("(() => { const i = document.querySelector('#batch-out-dir');"
                    f" i.value = {json.dumps(str(batch_out))};"
                    " i.dispatchEvent(new Event('input', {bubbles: true}));"

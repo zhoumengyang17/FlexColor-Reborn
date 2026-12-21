@@ -100,9 +100,9 @@
 | --- | --- | --- |
 | TIFF 8/16-bit 导出 | ✅ | 无压缩 RGB（灰度模式输出灰度）；16-bit 为 14-bit 左移 2 位并复制高 2 位；嵌入 sRGB ICC；DPI 取文件或 `--dpi` |
 | JPEG 导出 | ✅ | 固定 8-bit；质量 1–100，默认 **98**；按质量自动选色度采样：≥95 为 4:4:4（Pillow sampling=0）、≥90 为 4:2:2（1）、其余 4:2:0（2）；嵌入 sRGB ICC，保持原分辨率不缩图；请求 16-bit 时自动降为 8-bit 并在结果中附 `note`；结果返回 `quality`/`subsampling` |
-| PNG 导出 | ✅ | 固定 8-bit；嵌入 sRGB ICC |
+| PNG 导出 | ✅ | 8 / 16-bit 无损 RGB（灰度模式输出 16-bit 灰度）；16-bit 由自写 `fcr/pngio.py` 按 PNG 规范写出大端 16-bit 样本、sRGB ICC（iCCP）与 DPI（pHYs），无 Pillow 16-bit RGB 限制；8-bit 继续走 Pillow；文件明显大于 8-bit |
 | TIFF/JPEG/PNG 的 EXIF 写入 | ❌ | 不写 EXIF；仅写分辨率与 ICC |
-| 16-bit JPEG/PNG、BigTIFF、HEIC、AVIF | ❌ | 未支持 |
+| 16-bit JPEG、BigTIFF、HEIC、AVIF | ❌ | 未支持（PNG 规范仅有 8 / 16-bit，10-bit 工作流可用 16-bit PNG / TIFF 保存） |
 | 相机联机拍摄（H 系列等）、Photoshop 3F 插件、Shell 扩展、FCRP 服务 | ❌ | 不在范围 |
 | Web 工作台（简体中文、经典 FlexColor / Windows 7 老电脑外观、无框架） | ✅ | 1400 px 预览；全分辨率只在导出/另存时计算。沿用原版 FlexColor 4.8 布局骨架（标题栏 / 七项菜单 / 左栏 / 画布 / 右六工具窗 / 底部状态栏）与经典浅灰 Win7 控件风格；v1.4.1 仅保留使用逻辑的现代化——顶部命令栏 + 底部胶片图库：多选/文件夹/拖放导入、每张独立设置与持久化图库、←/→ 切换、全部自动校正、批量导出弹窗（JPEG Q98 默认 4:4:4）与结果卡；v1.2.0 提供直方图 / 曲线 / 色彩 / 去色罩 / 细节 / 输出六工具窗与内置《去色罩原理与依据》帮助；v1.4.2 新增浅色（经典，默认）/ 深色 / 自适应（跟随 Windows 系统主题）三种外观；v1.4.3 去色罩面板新增可选灰点吸管、状态行与画面标记，并同步原理帮助第十二节；原生导入对话框设置主窗口 `hwndOwner`、自动置前且不生成重复任务栏按钮；洁净室自绘 SVG 图标，不含原版位图/图标 |
 | 本地 HTTP 服务 | ✅ | 默认只绑定 `127.0.0.1:8765`；无登录鉴权，请勿暴露到不可信网络 |
@@ -110,7 +110,7 @@
 | 图库与批量任务 | ✅ | 图库条目 id=`sha1(normcase resolved path)[:12]`；文件夹递归导入上限 5000；移除/清空只改索引不删源文件；批量导出重名自动加 `_2`、`_3` 不覆盖；批量任务串行执行，期间可经无锁 `/api/progress` 查询进度 |
 | 并发 | ✅ | `ThreadingHTTPServer` + `RLock`，操作串行；没有多用户/多会话隔离 |
 | 超大 3F（>1 亿像素）的内存占用 | ⚠️ | 交互打开只取轻量预览（IFD2 / IFD0 抽样），不载入整幅 raw；导出/另存 3F 时才懒加载整幅 raw 并缓存（uint16，2 字节/样本），1.2 亿像素约 0.7 GB，全分辨率显影/导出可能另占数 GB 内存 |
-| Windows / macOS / Linux | ✅ | 模拟器、3F、显影、Web、CLI 全平台；macOS 提供 arm64 / x64 原生 `.app` / `.dmg` / `.zip` 安装包（macOS 4.8.13.4，最低 macOS 11.0；Windows 4.8.9.1.5，Release v4.8.13.4）：`fcr/desktop.py` 使用 `~/Library/Application Support/FlexColor Reborn` 与 POSIX 文件锁，`fcr/dialogs.py` 用 `osascript` 原生多选文件/文件夹，系统主题读取 `defaults read -g AppleInterfaceStyle`，快捷键 ⌘O/⌘S/⌘E；ad-hoc 签名，首次打开需右键打开或移除 quarantine；`win_scsi.py` 实机 SCSI 传输仅 Windows |
+| Windows / macOS / Linux | ✅ | 模拟器、3F、显影、Web、CLI 全平台；macOS 提供 arm64 / x64 原生 `.app` / `.dmg` / `.zip` 安装包（macOS 4.8.13.5，最低 macOS 11.0；Windows 4.8.9.1.6，Release v4.8.13.5）：`fcr/desktop.py` 使用 `~/Library/Application Support/FlexColor Reborn` 与 POSIX 文件锁，`fcr/dialogs.py` 用 `osascript` 原生多选文件/文件夹，系统主题读取 `defaults read -g AppleInterfaceStyle`，快捷键 ⌘O/⌘S/⌘E；ad-hoc 签名，首次打开需右键打开或移除 quarantine；`win_scsi.py` 实机 SCSI 传输仅 Windows |
 | 在 Windows 上以中文路径工作 | ✅ | 全链路 `pathlib` + UTF-8；实测中文与含空格路径正常 |
 
 ## 5. 已实测环境与结果
@@ -122,7 +122,15 @@
 - **CLI 冒烟**：`info`、`develop`（16-bit TIFF、JPEG、PNG）、`make3f`、`scan --simulate chart`、`firmware --plan`、`doctor` 全部通过。
 - **内置示例**：`examples/demo_848.fff` 为 2244×1683 · 950 dpi · 6×4.5 · take 3 · 24.97 MB（26,183,813 B），由 `assets/demo_scene.jpg` 模拟扫描生成。
 
-### 5.1 macOS 4.8.13.4 / Windows 4.8.9.1.5 验证（当前）
+### 5.1 macOS 4.8.13.5 / Windows 4.8.9.1.6 验证（当前）
+
+- **平台版本号**：`version_for_platform("win32") == "4.8.9.1.6"`、`version_for_platform("darwin") == "4.8.13.5"`；`fcr.__version__`、界面页脚 / 关于框、CLI、API 与各自平台安装包一致。
+- **新增 16-bit PNG**：`fcr/pngio.py` 按 PNG 规范写出大端 16-bit RGB / 灰度样本（IHDR bit_depth=16、color_type=2/0）、sRGB ICC（iCCP）与 DPI（pHYs）；单张、批量与 CLI 导出均支持 PNG 8 / 16-bit，JPEG 仍固定 8-bit 并在界面提示改选 TIFF / PNG。
+- **Windows 11 本机**：`pytest tests` → **109 passed, 2 skipped**（新增 `tests/test_png16.py` 3 项与 `tests/test_web.py` PNG 16-bit RGB / 灰度 API 检查）；真实浏览器 UI 冒烟 `tools/ui_smoke.py` **69 / 69 通过**（19 张当前 `4.8.9.1.6` 截图，新增「批量导出 PNG 支持 16-bit、切回 JPEG 自动回到 8-bit」检查）；`node --check` 通过 `i18n.js`、`i18n-data.js`、`app.js`；无头 Edge 八语言 E2E 输出 `E2E OK`；CLI 实测 `--format png --bits 8` 4.75 MB → `--bits 16` 17.90 MB，IHDR 位深 16、RGB。
+- **Windows 产物（4.8.9.1.6）**：重新构建 `FlexColor_Reborn_Setup_v4.8.9.1.6.exe`、`FlexColor_Reborn_Portable_v4.8.9.1.6.exe` / `.zip`；单文件便携版与静默安装后的安装版实测 `/api/state` 版本 `4.8.9.1.6`，通过 `/api/export` 导出 PNG 16-bit 并校验 IHDR `bit_depth=16 / color_type=2`，静默卸载清理干净。
+- **macOS 真实构建（4.8.13.5）**：由 GitHub Actions `Build macOS` 工作流在 `macos-latest`（arm64）与 `macos-15-intel`（x64）上构建、ad-hoc 签名、`tools/macos_smoke.py` 验证 `/api/state` 与 `Info.plist` 版本 `4.8.13.5`、`LSMinimumSystemVersion=11.0`；结论与 SHA-256 以 Release `v4.8.13.5` 的 `SHA256SUMS.txt` 与 CI 运行记录为准。
+
+### 5.2 macOS 4.8.13.4 / Windows 4.8.9.1.5 验证（历史）
 
 - **灰点连续拖动实时预览（当前）**：去色罩「吸取灰点」取样后保持取样模式，点击/按住拖动画面可连续移动灰点并实时预览去色罩；松开后仍可继续拖动测试，黄色十字标记也可直接拖动；`Esc` 取消拖动并恢复原灰点，无效区域（过暗/高光溢出）原位灰点不被污染。后端 `live=true` 使用 `live_raw_preview` 半分辨率渲染并跳过直方图/图库落盘，松开后自动回全分辨率保存最终灰点。
 - **八语言界面（自 4.8.9.1.4 / 4.8.13.3 起）**：界面支持 `zh-CN`、`zh-TW`、`en`、`ja`、`ar`、`fr`、`ru`、`es` 共 8 种语言；菜单栏右侧语言选择器即时切换（无刷新），持久化到 `localStorage['fcr.lang']` 与 `library.json` 的 `ui_language`，并通过 `POST /api/language` 同步服务端；阿拉伯语 `dir="rtl"` 镜像布局；静态文案、动态 toast / 状态 / 弹窗、画布文案与 13 个帮助块完整本地化（无外部依赖 `i18n.js` + `i18n-data.js`）；灰点拖动新增文案已同步 7 个目标语言词典（930 条/语言）。

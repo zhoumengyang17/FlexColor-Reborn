@@ -17,6 +17,7 @@ from . import demo as DEMO
 from . import firmware as FW
 from . import holders as H
 from . import pipeline
+from . import pngio
 from . import protocol as P
 from . import scanner as SC
 from . import settings as S
@@ -172,10 +173,12 @@ def cmd_develop(args: argparse.Namespace) -> int:
             print(f"错误：不支持的格式 {args.format}", file=sys.stderr)
             return 2
         bits = int(args.bits)
-        actual_bits = 16 if (fmt == "tif" and bits == 16) else 8
+        actual_bits = 16 if (fmt in ("tif", "png") and bits == 16) else 8
         note = ""
-        if fmt in ("jpg", "png") and bits == 16:
-            note = f"（{fmt.upper()} 固定输出 8-bit；16-bit 请用 TIFF）"
+        if fmt == "jpg" and bits == 16:
+            note = "（JPEG 固定输出 8-bit；16-bit 请用 TIFF 或 PNG）"
+        elif fmt == "png" and bits == 16:
+            note = "（PNG 16-bit 每通道 16-bit 无损；sRGB ICC，文件较大）"
         packed = pipeline.pack_output(dev, corr, actual_bits)
         gray = packed.ndim == 2
         suffix = "." + fmt
@@ -188,6 +191,8 @@ def cmd_develop(args: argparse.Namespace) -> int:
         if fmt == "tif":
             tiffio.write_tiff(out_path, packed, bits=actual_bits, software=SOFTWARE, dpi=dpi,
                               icc_profile=(None if gray else icc))
+        elif fmt == "png" and actual_bits == 16:
+            pngio.write_png16(out_path, packed, dpi=dpi, icc_profile=(None if gray else icc))
         else:
             from PIL import Image
 

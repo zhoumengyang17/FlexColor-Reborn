@@ -2330,12 +2330,12 @@
     $$('#batch-format-seg button').forEach((x) => x.classList.toggle('active', x.dataset.format === b.format));
     $$('#batch-bits-seg button').forEach((x) => {
       const bits = Number(x.dataset.bits);
-      const dis = bits === 16 && b.format !== 'tif';
+      const dis = bits === 16 && b.format === 'jpg';
       x.disabled = dis;
       x.classList.toggle('active', bits === b.bits && !dis);
-      if (dis) x.title = 'TIFF 才支持 16-bit 导出'; else x.removeAttribute('title');
+      if (dis) x.title = 'JPEG 不支持 16-bit；请选择 TIFF 或 PNG'; else x.removeAttribute('title');
     });
-    if (b.format !== 'tif' && b.bits === 16) b.bits = 8;
+    if (b.format === 'jpg' && b.bits === 16) b.bits = 8;
     const row = $('#batch-row-jpg-quality');
     if (row) row.classList.toggle('hidden', b.format !== 'jpg');
     const q = $('#batch-quality');
@@ -2345,8 +2345,8 @@
     const hint = $('#batch-bits-hint');
     if (hint) {
       if (b.format === 'tif') hint.textContent = 'TIFF 支持 8 / 16-bit 无压缩 RGB（灰度模式按 Gray 输出）；16-bit 适合归档与继续调色。';
-      else if (b.format === 'jpg') hint.textContent = `JPEG 固定 8-bit · 当前 Q${b.quality}${b.quality >= 95 ? ' · 4:4:4 无色度抽样（接近无损）' : (b.quality >= 90 ? ' · 4:2:2' : ' · 4:2:0')}；16-bit 请选择 TIFF。`;
-      else hint.textContent = 'PNG 固定 8-bit（sRGB ICC，无损压缩）；16-bit 请选择 TIFF。';
+      else if (b.format === 'jpg') hint.textContent = `JPEG 固定 8-bit · 当前 Q${b.quality}${b.quality >= 95 ? ' · 4:4:4 无色度抽样（接近无损）' : (b.quality >= 90 ? ' · 4:2:2' : ' · 4:2:0')}；16-bit 请选择 TIFF 或 PNG。`;
+      else hint.textContent = 'PNG 支持 8 / 16-bit 无损压缩（每通道 16-bit 时嵌入 sRGB ICC，文件明显更大）；16-bit 适合归档与继续调色。';
     }
     const dirInp = $('#batch-out-dir');
     if (dirInp) dirInp.placeholder = `留空 → out/batch_<日期时间>${b.format === 'tif' ? '' : '.' + b.format}/`;
@@ -2606,9 +2606,9 @@
     $$('#bits-seg button').forEach((b) => {
       const bits = Number(b.dataset.bits);
       b.classList.toggle('active', bits === o.bits);
-      const dis = bits === 16 && o.format !== 'tif';
+      const dis = bits === 16 && o.format === 'jpg';
       b.disabled = dis;
-      if (dis) b.title = 'TIFF 才支持 16-bit 导出';
+      if (dis) b.title = 'JPEG 不支持 16-bit；请选择 TIFF 或 PNG';
       else b.removeAttribute('title');
     });
     const jq = $('#row-jpg-quality');
@@ -2616,8 +2616,8 @@
     const hint = $('#bits-hint');
     if (hint) {
       if (o.format === 'tif') hint.textContent = 'TIFF 支持 8 / 16-bit 无压缩 RGB（灰度模式自动按 Gray 输出）；16-bit 采用 14-bit 左移 2 位并复制高 2 位，适合归档与继续调色。';
-      else if (o.format === 'jpg') hint.textContent = `JPEG 固定 8-bit（sRGB ICC）· 当前 Q${o.quality}${o.quality >= 95 ? ' 使用 4:4:4 无色度抽样（接近无损，文件更大）' : (o.quality >= 90 ? ' 使用 4:2:2' : ' 使用 4:2:0')}；16-bit 请选择 TIFF。`;
-      else hint.textContent = 'PNG 固定 8-bit（sRGB ICC，无损压缩）；16-bit 请选择 TIFF。';
+      else if (o.format === 'jpg') hint.textContent = `JPEG 固定 8-bit（sRGB ICC）· 当前 Q${o.quality}${o.quality >= 95 ? ' 使用 4:4:4 无色度抽样（接近无损，文件更大）' : (o.quality >= 90 ? ' 使用 4:2:2' : ' 使用 4:2:0')}；16-bit 请选择 TIFF 或 PNG。`;
+      else hint.textContent = 'PNG 支持 8 / 16-bit 无损压缩（每通道 16-bit 时嵌入 sRGB ICC，文件明显更大）；16-bit 采用 14-bit 左移 2 位并复制高 2 位，适合归档与继续调色。';
     }
     const ext = o.format === 'tif' ? 'tif' : o.format;
     const op = $('#out-path');
@@ -2638,7 +2638,7 @@
 
   function setExportFormat(fmt) {
     state.output.format = fmt;
-    if (fmt !== 'tif' && state.output.bits === 16) state.output.bits = 8;
+    if (fmt === 'jpg' && state.output.bits === 16) state.output.bits = 8;
     updateOutputFormatUi();
   }
 
@@ -3082,7 +3082,7 @@
     // 批量导出对话框
     $$('#batch-format-seg button').forEach((b) => b.addEventListener('click', () => {
       state.batch.format = b.dataset.format;
-      if (state.batch.format !== 'tif' && state.batch.bits === 16) state.batch.bits = 8;
+      if (state.batch.format === 'jpg' && state.batch.bits === 16) state.batch.bits = 8;
       updateBatchFormatUi();
     }));
     $$('#batch-bits-seg button').forEach((b) => b.addEventListener('click', () => {

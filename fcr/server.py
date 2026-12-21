@@ -32,6 +32,7 @@ from . import dialogs
 from . import firmware as FW
 from . import holders as H
 from . import pipeline
+from . import pngio
 from . import protocol as P
 from . import scanner as SC
 from . import settings as S
@@ -1430,10 +1431,12 @@ class AppState:
             quality = max(1, min(100, int(quality if quality is not None else 98)))
         except Exception:
             quality = 98
-        actual_bits = 16 if (fmt == "tif" and bits == 16) else 8
+        actual_bits = 16 if (fmt in ("tif", "png") and bits == 16) else 8
         note = None
-        if fmt in ("jpg", "png") and bits == 16:
-            note = f"{fmt.upper()} 导出始终为 8-bit（16-bit 请选择 TIFF）"
+        if fmt == "jpg" and bits == 16:
+            note = "JPEG 导出始终为 8-bit（16-bit 请选择 TIFF 或 PNG）"
+        elif fmt == "png" and bits == 16:
+            note = "PNG 16-bit 为每通道 16-bit 无损输出（sRGB ICC，文件较大）"
         t0 = time.time()
         corr, desc = self._current()
         desc = copy.deepcopy(desc)
@@ -1472,6 +1475,9 @@ class AppState:
         if fmt == "tif":
             size = tiffio.write_tiff(out_path, packed, bits=actual_bits, software=SOFTWARE,
                                      dpi=dpi, icc_profile=(None if gray else icc))
+        elif fmt == "png" and actual_bits == 16:
+            size = pngio.write_png16(out_path, packed, dpi=dpi,
+                                     icc_profile=(None if gray else icc))
         else:
             from PIL import Image
 

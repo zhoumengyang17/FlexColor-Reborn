@@ -24,7 +24,7 @@
         └──────────────────── fcr/cli.py（统一命令行入口）──────────┘
 ```
 
-- **依赖**：Python ≥3.11 标准库 + `numpy`（数组运算）+ `Pillow`（JPEG/PNG/TIFF 编码与 sRGB ICC 嵌入）。没有 Web 框架、没有前端构建链、没有 CDN。
+- **依赖**：Python ≥3.11 标准库 + `numpy`（数组运算）+ `Pillow`（JPEG/8-bit PNG/TIFF 编码与 sRGB ICC 生成）；16-bit PNG 由 `fcr/pngio.py` 用标准库 `zlib`/`struct` 写出。没有 Web 框架、没有前端构建链、没有 CDN。
 - **线程模型**：`RebornHTTPServer` 继承 `ThreadingHTTPServer`，`AppState` 用 `threading.RLock` 串行化状态读写，因此同一时刻只会有一个显影/导出/扫描操作修改状态；批量任务期间通过无锁 `/api/progress` 轮询进度快照 `batch_progress`。前端对滑块输入做 110 ms 防抖，并用 `AbortController` 取消过期请求，避免请求乱序覆盖新状态。
 - **图库模型（v1.4.0）**：`out/library/library.json` 保存条目列表、`active_id` 与排序；每项含 `id`=`sha1(normcase resolved path)[:12]`、`path`、`name`、`width/height/dpi`、`kind`（3f/tiff）、`file_size`、`added_at`、`thumb_rev`、`edited`、`settings_list`、`active`、`missing`；`out/library/thumbs/<id>_<rev>.jpg` 为缩略图。启动 `_load_library()` 恢复并过滤缺失源文件，`open_startup()` 优先恢复图库活动照片，失败再回退内置示例。任何 `open_path()`（含示例、扫描结果、上传、原生对话框与 CLI 导入）都会 `_upsert_entry()` 自动登记图库。
 - **错误模型**：领域异常继承 `fcr/errors.py` 的 `FcrError`（`FormatError`、`UnsupportedError` 等）；HTTP 层 `ApiError(status, message)` 直接映射为 `{"error": ...}` JSON。
@@ -220,7 +220,7 @@ v1.3.0 按公开逆向资料（`flexdrum` 的 `docs/re/image-pipeline.md`、`3f-
 - **左栏参数区**：`#btn-scan` / `#btn-save3f` / `#btn-export` / `#btn-open`、最近文件前后导航、`#preset-select`、`#frame-select`、`#mode-select`、校正图标行、输出尺寸（cm / 缩放 / MB / dpi）与查看控件。
 - **去色罩工具窗（v1.2.0，v1.4.3 灰点）**：`#density-enabled` 开关、`#density-auto` / `#density-reset`、片基/白场/灰点吸管（`data-density-pick`，点击 `#canvas-wrap` 捕获后坐标归一化提交；Esc 取消）、`#density-pick-gray` / `#density-pick-clear-gray`、灰点状态 `#density-gray-status` 与画面标记 `#gray-marker`、`#density-waveform`（Cineon 3×256 波形，标 95/470/685）、`#density-curves`（3×96 绝对密度响应曲线）、`#density-fit`（`data-density-bind="FitToCineonBase"`）、`[data-density-bind]` 滑条/数字框/下拉（Master/Channel Gain·Shift、Blackpoint、输入/输出色域、InputGain、Exposure/Contrast/Saturation/Temperature/Tint）、同卷保存/套用/删除、诊断摘要 `#density-diag`；`syncDensityControls()` 回填并重绘，`runDensityAction()` 提交 `/api/density/*`。`#density-help-btn` / 菜单命令 `density-help` / 关于按钮打开 `#modal-density-help`。
 - **模态框**：打开/导入弹窗 `#modal-open`（整行主按钮「浏览并导入照片…（可多选）」`#open-browse-btn`、次行「导入文件夹…」`#open-folder-btn` 与「上传到工作区…」`label[for=open-upload-input]`、拖放提示 `.import-drop-hint`、折叠高级项 `details.import-advanced` 路径输入、示例与最近打开）、批量导出 `#modal-batch-export`、二次确认 `#modal-confirm`、模拟扫描（画幅下拉、dpi / 场景分段、估算、固件状态、终端日志）、关于（版本、洁净室声明、已实现 / 范围边界与运行时事实）、去色罩原理与依据（十二节完整文档、公式表、来源、灰点吸管与洁净室声明）。支持遮罩点击、`data-close` 与 Esc 关闭；扫描或批量导出运行时禁止关闭对应框。全局 `[hidden]{display:none!important}` 防止组件的 `display` 规则覆盖隐藏态。
-- **导出面板**：格式（TIFF / JPEG / PNG）、位深（8 / 16，JPEG / PNG 自动 8-bit 并提示）、JPEG 质量（默认 98，按质量提示/后端返回 `subsampling` 如 `4:4:4`）、输出路径、当前文件技术摘要、结果卡片（尺寸、字节数、质量、采样、耗时、ICC、打开所在文件夹）。
+- **导出面板**：格式（TIFF / JPEG / PNG）、位深（8 / 16，TIFF / PNG 支持 16-bit，JPEG 自动提示并降为 8-bit）、JPEG 质量（默认 98，按质量提示/后端返回 `subsampling` 如 `4:4:4`）、输出路径、当前文件技术摘要、结果卡片（尺寸、字节数、质量、采样、耗时、ICC、打开所在文件夹）。16-bit PNG 由 `fcr/pngio.py` 直接按 PNG 规范写出（RGB / 灰度、大端 16-bit 样本、iCCP、pHYs、流式 IDAT）。
 - **错误处理**：`apiPost` 统一解析 `{error}` 并 `toast` 提示；`flashError` 状态栏红闪；`beforeunload` 外不拦截。
 
 ## 8. 测试策略
@@ -228,6 +228,7 @@ v1.3.0 按公开逆向资料（`flexdrum` 的 `docs/re/image-pipeline.md`、`3f-
 - `tests/test_settings.py`：默认设置形状、归一化部分字段、预设、XML 往返、二进制设置往返（字段门控、NeutralPoint 不入二进制、DotColor 映射）。
 - `tests/test_3f.py`：大端/小端读写往返、raw gamma2 容差 ≤2 LSB、预览/缩略图尺寸、XML 被破坏时回退二进制设置、`SourceInfo`/元数据。
 - `tests/test_import_export.py`（v1.3.0 新增，4 项）：Photoshop 单 IFD 重存 3F 打开与工作域像素、`.3fr` 拒绝并说明原因、浏览器上传 demo 3F 自动落盘 `out/imports` 并打开、8-bit JPEG 导出字段与坏扩展名/坏文件拒绝。
+- `tests/test_png16.py`：16-bit PNG 写出器的 RGB / 灰度字节级回读、ICC/DPI 块、CRC 与无效形状拒绝；`tests/test_web.py` 覆盖 PNG 16-bit API、位深/ICC/文件头与灰度 16-bit 输出。
 - `tests/test_pipeline.py`：恒等直通（关曲线 + 无色阶；none 预设 gamma2.0 恒等）、`gradation_lut14` 身份与提亮曲线、ColorCorr 符号、饱和度、中性点、色阶、负片、Lightness、USM、`_slope_limit`、打包位深/灰度、直方图、自动色阶、镜像。
 - `tests/test_protocol.py`：READ(10)/SET WINDOW/STOP/REBOOT 字节布局、Sense 解析、Mainboard 页编解码、固件头部剥离、848 四件套校验与下载计划。
 - `tests/test_scanner.py`：校准数学与类型、`realign_rgb_lines` 形状、模拟扫描端到端（3F 可被 `ScanFile` 打开、尺寸/dpi/frame/take/日志正确）。
@@ -266,13 +267,13 @@ v1.3.0 按公开逆向资料（`flexdrum` 的 `docs/re/image-pipeline.md`、`3f-
 - 原进程把自身复制到 `%TEMP%\FlexColorReborn_uninstall_<guid>.exe`，以 `/CLEANUP "<安装目录>"`（可选 `/PURGE`）启动后退出；临时副本等待 700 ms，关闭运行中的 `FlexColorReborn` 及本程序专用浏览器窗口，删除快捷方式与注册表，按需删除数据根，随后重试删除安装目录（最多 40 次 × 400 ms）并延迟删除自身。
 - 失败详情追加到 `%TEMP%\FlexColorReborn_uninstall.log`（若无法完全删除目录）。
 
-### 9.4 macOS 打包（`tools/build_macos.py`，macOS 4.8.13.4）
+### 9.4 macOS 打包（`tools/build_macos.py`，macOS 4.8.13.5）
 
 - 只能在 macOS 上运行（PyInstaller 不支持交叉编译）。`.github/workflows/build-macos.yml` 在 `macos-latest`（arm64）与 `macos-15-intel`（x64）上分别执行。
 - 兼容 macOS 11.0：工作流在安装依赖前通过 `pip download --platform` 强制取回最低部署目标的 NumPy 2.5.5 wheel（arm64：`macosx_11_0_arm64`；x64：`macosx_10_13_x86_64`），再 `pip install --force-reinstall --no-deps` 安装，避免较新 runner 自动选择要求 macOS 14.0 的 `macosx_14_0_*` wheel；`tools/build_macos.py` 的 `verify_bundle_min_macos()` 用 `otool -l` 遍历 `.app` 内全部 Mach-O，解析 `LC_BUILD_VERSION.minos` / `LC_VERSION_MIN_MACOSX.version`，任何高于 `MIN_MACOS=11.0` 的二进制都会中止构建，`tools/macos_smoke.py` 另校验 `Info.plist` 的 `LSMinimumSystemVersion=11.0`。
 - 校验和生成：`tools/build_macos.py` 写每架构 `SHA256SUMS_macOS_<arch>.txt` 时显式 `newline="\n"`；合并 `SHA256SUMS.txt` 使用 `tools/make_checksums.py`（UTF-8 + LF 字节写入，Windows 上也不会产生 CRLF）。
 - `tools/make_icon.py` 在 macOS 调用 `iconutil -c icns` 生成 `assets/flexcolor_reborn.icns`；PyInstaller 以 `--windowed --name "FlexColor Reborn" --icon assets/flexcolor_reborn.icns` 生成 `.app`，`--add-data` 使用 `:` 分隔，`fcr/web` 映射到 `fcr/web`，示例映射到 `seed/assets` 与 `seed/examples`；`fcr/desktop.py` 的 `_resource_dirs()` 会依次检查 `_MEIPASS`、`Contents/MacOS`、`Contents/Resources`、`Contents/Frameworks`。
-- 构建脚本修改 `Contents/Info.plist`：`CFBundleIdentifier=io.github.zhoumengyang17.flexcolor-reborn`、`CFBundleName/CFBundleDisplayName=FlexColor Reborn`、`CFBundleShortVersionString=4.8.13.4`、`CFBundleVersion=4.8.13.4`、`CFBundleIconFile=flexcolor_reborn.icns`、`LSMinimumSystemVersion=11.0`、`LSApplicationCategoryType=public.app-category.graphics-design`、`NSHighResolutionCapable=True`、`NSRequiresAquaSystemAppearance=False`，并复制 README / LICENSE / CHANGELOG / THIRD-PARTY-NOTICES / docs 到 `Contents/Resources`。
+- 构建脚本修改 `Contents/Info.plist`：`CFBundleIdentifier=io.github.zhoumengyang17.flexcolor-reborn`、`CFBundleName/CFBundleDisplayName=FlexColor Reborn`、`CFBundleShortVersionString=4.8.13.5`、`CFBundleVersion=4.8.13.5`、`CFBundleIconFile=flexcolor_reborn.icns`、`LSMinimumSystemVersion=11.0`、`LSApplicationCategoryType=public.app-category.graphics-design`、`NSHighResolutionCapable=True`、`NSRequiresAquaSystemAppearance=False`，并复制 README / LICENSE / CHANGELOG / THIRD-PARTY-NOTICES / docs 到 `Contents/Resources`。
 - 无 Apple Developer ID：`xattr -cr` 后 `codesign --force --deep --sign -` ad-hoc 签名，`codesign --verify --deep --strict` 校验；因此首次打开需右键 →「打开」或 `xattr -dr com.apple.quarantine "/Applications/FlexColor Reborn.app"`。
-- 产物：`dist/FlexColor Reborn.app`；`ditto -c -k --sequesterRsrc --keepParent` 打包 `FlexColor_Reborn_v4.8.13.4_macOS_<arch>.zip`（保留符号链接/权限）；`hdiutil create -format UDZO` 生成含 `Applications` 软链接的 `FlexColor_Reborn_v4.8.13.4_macOS_<arch>.dmg`；`SHA256SUMS_macOS_<arch>.txt` 记录两者 SHA-256。
-- `tools/macos_smoke.py` 在 runner 上直接执行 `.app/Contents/MacOS/FlexColor Reborn --no-browser`，用临时 `FCR_DESKTOP_HOME` 验证示例释放、`/`、`/static/app.js`、`/api/state`（版本 4.8.13.4、`system_dark` 为布尔值）与 `/api/system-theme`。
+- 产物：`dist/FlexColor Reborn.app`；`ditto -c -k --sequesterRsrc --keepParent` 打包 `FlexColor_Reborn_v4.8.13.5_macOS_<arch>.zip`（保留符号链接/权限）；`hdiutil create -format UDZO` 生成含 `Applications` 软链接的 `FlexColor_Reborn_v4.8.13.5_macOS_<arch>.dmg`；`SHA256SUMS_macOS_<arch>.txt` 记录两者 SHA-256。
+- `tools/macos_smoke.py` 在 runner 上直接执行 `.app/Contents/MacOS/FlexColor Reborn --no-browser`，用临时 `FCR_DESKTOP_HOME` 验证示例释放、`/`、`/static/app.js`、`/api/state`（版本 4.8.13.5、`system_dark` 为布尔值）与 `/api/system-theme`。

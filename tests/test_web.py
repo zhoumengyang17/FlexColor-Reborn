@@ -15,6 +15,7 @@ from pathlib import Path
 from PIL import Image
 
 from fcr import firmware as FW
+from fcr import pngio
 from fcr import server as SRV
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -267,6 +268,26 @@ class WebTests(unittest.TestCase):
         with Image.open(r["path"]) as im:
             self.assertEqual(im.format, "PNG")
             self.assertEqual(im.size, (2244, 1683))
+        png8_size = Path(r["path"]).stat().st_size
+        # PNG 16（自写编码器，每通道 16-bit）
+        status, resp = post_json(self.base + "/api/export", {"format": "png", "bits": 16})
+        self.assertEqual(status, 200, resp)
+        r = resp["result"]
+        self.assertEqual(r["bits"], 16)
+        self.assertEqual(r["requested_bits"], 16)
+        self.assertEqual(r["pixels"], "rgb")
+        self.assertTrue(r["icc"])
+        self.assertIn("16-bit", r["note"] or "")
+        png16_path = Path(r["path"])
+        hdr = pngio.png_header(png16_path)
+        self.assertEqual(hdr["bit_depth"], 16)
+        self.assertEqual(hdr["color_type"], 2)
+        self.assertEqual((hdr["width"], hdr["height"]), (2244, 1683))
+        self.assertGreater(png16_path.stat().st_size, png8_size)
+        with Image.open(png16_path) as im:
+            self.assertEqual(im.format, "PNG")
+            self.assertEqual(im.size, (2244, 1683))
+            self.assertIn("icc_profile", im.info)
         # TIFF 16
         status, resp = post_json(self.base + "/api/export", {"format": "tif", "bits": 16})
         self.assertEqual(status, 200, resp)
@@ -295,6 +316,15 @@ class WebTests(unittest.TestCase):
         self.assertFalse(r["icc"])
         with Image.open(r["path"]) as im:
             self.assertEqual(im.mode, "I;16")
+        status, resp = post_json(self.base + "/api/export", {"format": "png", "bits": 16})
+        self.assertEqual(status, 200, resp)
+        r = resp["result"]
+        self.assertEqual(r["bits"], 16)
+        self.assertEqual(r["pixels"], "gray")
+        self.assertFalse(r["icc"])
+        hdr = pngio.png_header(r["path"])
+        self.assertEqual(hdr["bit_depth"], 16)
+        self.assertEqual(hdr["color_type"], 0)
         post_json(self.base + "/api/reset")
 
     # ---- 另存 3F ----

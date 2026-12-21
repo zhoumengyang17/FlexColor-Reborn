@@ -1050,7 +1050,7 @@
               <button type="button" data-bits="8" class="active">8-bit</button>
               <button type="button" data-bits="16">16-bit</button>
             </div>
-            <p class="hint" id="bits-hint">JPEG 固定 8-bit；质量 ≥95 自动使用 4:4:4 无色度抽样，接近无损、文件更大。16-bit 归档请选择 TIFF。</p>
+            <p class="hint" id="bits-hint">JPEG 固定 8-bit；质量 ≥95 自动使用 4:4:4 无色度抽样，接近无损、文件更大。16-bit 请选择 TIFF 或 PNG。</p>
             <div class="param hidden" id="row-jpg-quality">
               <div class="param-head"><label for="out-quality">JPEG 质量</label><span class="val" id="out-quality-val">98</span></div>
               <input type="range" id="out-quality" min="1" max="100" step="1" value="98">
@@ -1185,7 +1185,7 @@
         <button type="button" data-bits="8" class="active">8-bit</button>
         <button type="button" data-bits="16">16-bit</button>
       </div>
-      <p class="hint" id="batch-bits-hint">JPEG 固定 8-bit；质量 ≥95 自动使用 4:4:4 无色度抽样。TIFF 可选 8 / 16-bit 无损。</p>
+      <p class="hint" id="batch-bits-hint">JPEG 固定 8-bit；质量 ≥95 自动使用 4:4:4 无色度抽样。TIFF / PNG 可选 8 / 16-bit 无损。</p>
       <div class="param hidden" id="batch-row-jpg-quality">
         <div class="param-head"><label for="batch-quality">JPEG 质量</label><span class="val" id="batch-quality-val">98</span></div>
         <input type="range" id="batch-quality" min="1" max="100" step="1" value="98">
@@ -1327,7 +1327,7 @@
             <li>848 固件校验（OSCode R185 / P3Main v10 / P3CCD v3）与下载分块计划</li>
             <li>33 格光学码 15-bit 片夹编解码与标准片夹表</li>
             <li>模拟 848 扫描（含校准数学与结构化日志）</li>
-            <li>TIFF 8/16-bit、JPEG、PNG 导出（sRGB ICC，JPEG 质量 ≥95 时 4:4:4 无色度抽样）</li>
+            <li>TIFF 8/16-bit、JPEG 8-bit、PNG 8/16-bit 导出（sRGB ICC，JPEG 质量 ≥95 时 4:4:4 无色度抽样）</li>
             <li>多张照片图库：原生多选导入 / 导入文件夹 / 多文件拖放与上传，每张独立保存设置，底部胶片条随时切换</li>
             <li>批量工作流：整个图库一键自动色阶 / 去色罩自动对齐，按各自设置批量导出并实时显示进度与逐张结果</li>
           </ul>
@@ -1340,7 +1340,7 @@
             <li>真实 848 实机扫描流程未验证；实机传输层按公开结构体实现，仅提供“检测实机”</li>
             <li>Contrast/Brightness、USM 映射、彩色降噪、Lightness 为合理重建（近似）</li>
             <li>外部 3D LUT 文件不自动载入；ARRI LogC3 / Cineon 中间片可导出后在 Resolve / 其他后期软件套 LUT</li>
-            <li>BigTIFF、压缩 TIFF 不支持；JPEG/PNG 固定 8-bit；TIFF 输入不能另存为 3F</li>
+            <li>BigTIFF、压缩 TIFF 不支持；JPEG 固定 8-bit；TIFF 输入不能另存为 3F</li>
           </ul>
         </fieldset>
       </div>
@@ -1470,7 +1470,7 @@
           <li><b>sRGB / Rec.709</b>：本软件完整执行 Cineon → 线性 → 显示 OETF；sRGB 导出会嵌入 sRGB ICC。评论区有人把最后节点设为 sRGB 仍发灰，作者建议参考另一篇说明或加节点转 sRGB——本质上都是要补全最后一步显示转换；本软件在预览和导出时都会执行，避免这条坑。</li>
           <li><b>ARRI LogC3 / Cineon 10-bit</b>：这是中间片，画面看起来平/灰是正常的；导出不嵌入显示 ICC，需在 Resolve、Premiere 或其他后期软件中套用配套的还原 LUT / 色彩空间转换（如 ARRI LogC3 → Rec.709、Cineon → ARRI 流程）。</li>
           <li><b>个性化调整</b>：曝光（EV）、对比度、饱和度、色温、色调都在密度对齐之后、输出编码之前生效；可对应原笔记“节点 2/3”的个性化调整。</li>
-          <li><b>16-bit 输出</b>：TIFF 16-bit 适合继续调色或归档；8-bit 适合快速预览和分享。灰度/线稿模式沿用原软件的输出模式。</li>
+          <li><b>16-bit 输出</b>：TIFF / PNG 16-bit 适合继续调色或归档（PNG 无损压缩后体积仍明显大于 8-bit）；8-bit 适合快速预览和分享。灰度/线稿模式沿用原软件的输出模式。</li>
         </ul>
       </section>
 

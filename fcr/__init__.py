@@ -9,10 +9,10 @@ from __future__ import annotations
 import sys
 
 # 各平台沿用哈苏官方 FlexColor 最终版本线，再追加一位：
-#   Windows 官方最终版 4.8.9.1  → 4.8.9.1.5
-#   macOS   官方最终版 4.8.13   → 4.8.13.4
-WINDOWS_VERSION = "4.8.9.1.5"
-MACOS_VERSION = "4.8.13.4"
+#   Windows 官方最终版 4.8.9.1  → 4.8.9.1.6
+#   macOS   官方最终版 4.8.13   → 4.8.13.5
+WINDOWS_VERSION = "4.8.9.1.6"
+MACOS_VERSION = "4.8.13.5"
 
 
 def version_for_platform(platform_name: str | None = None) -> str:
