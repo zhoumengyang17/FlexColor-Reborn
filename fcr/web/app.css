@@ -1612,11 +1612,24 @@ body.has-file-ui .empty-state { display: none; }
   height: 22px;
   margin: -11px 0 0 -11px;
   z-index: 10;
-  pointer-events: none;
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
   box-sizing: border-box;
   border: 2px solid #ffcf4a;
   border-radius: 50%;
   box-shadow: 0 0 0 1px #111111, inset 0 0 0 1px #111111, 0 0 4px rgba(0, 0, 0, .7);
+  transition: box-shadow .12s ease, border-color .12s ease, transform .12s ease;
+}
+.gray-point-marker:hover {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 1px #111111, inset 0 0 0 1px #111111, 0 0 0 4px rgba(255, 207, 74, .32), 0 0 8px rgba(0, 0, 0, .8);
+}
+.gray-point-marker.dragging {
+  cursor: grabbing;
+  border-color: #ffffff;
+  transform: scale(1.15);
+  box-shadow: 0 0 0 1px #111111, inset 0 0 0 1px #111111, 0 0 0 5px rgba(255, 207, 74, .45), 0 0 10px rgba(0, 0, 0, .85);
 }
 .gray-point-marker[hidden] { display: none !important; }
 .gray-point-marker::before,
@@ -1734,7 +1747,14 @@ body.density-picking #canvas-wrap {
   outline: 2px dashed #e0a12b;
   outline-offset: -3px;
   cursor: crosshair;
+  touch-action: none;
 }
+body.density-picking #canvas-wrap .gray-point-marker { cursor: grab; }
+body.gray-dragging #img-developed,
+body.gray-dragging #canvas-wrap { cursor: grabbing; }
+body.gray-dragging #canvas-wrap { touch-action: none; }
+body.gray-dragging .gray-point-marker { cursor: grabbing; }
+#density-pick-hint.warn { color: #a24a16; font-weight: bold; }
 
 /* ---------- 去色罩原理与依据（内置帮助） ---------- */
 .density-help-dialog { width: min(940px, 96vw); }
@@ -2708,6 +2728,7 @@ html[data-theme="dark"] .grp > legend { color: #e4e4e4; }
 html[data-theme="dark"] .grp > legend small { color: #9f9f9f; }
 html[data-theme="dark"] .param-head label small { color: #9c9c9c; }
 html[data-theme="dark"] .hint { color: #a8a8a8; }
+html[data-theme="dark"] #density-pick-hint.warn { color: #e5a550; }
 html[data-theme="dark"] .curve-wrap { border-color: #46586b; background: #181818; }
 html[data-theme="dark"] #curve-canvas { background: #181818; }
 html[data-theme="dark"] .curve-point-chip { background: #1c1c1c; border-color: #4a5c70; color: #e0e0e0; }

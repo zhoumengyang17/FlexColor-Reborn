@@ -256,8 +256,8 @@ def main() -> int:
     args = ap.parse_args()
     if sys.platform != "darwin" and not args.allow_non_macos:
         raise SystemExit("build_macos.py 只能在 macOS 上运行（macOS 产物必须由 macOS 构建）。")
-    if __version__ != "4.8.13.3":
-        raise SystemExit(f"macOS 版本号异常：{__version__!r}（应为 4.8.13.3）")
+    if __version__ != "4.8.13.4":
+        raise SystemExit(f"macOS 版本号异常：{__version__!r}（应为 4.8.13.4）")
 
     arch = args.arch or detect_arch()
     DIST.mkdir(parents=True, exist_ok=True)

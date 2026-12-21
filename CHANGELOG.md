@@ -1,6 +1,27 @@
 # Changelog
 
-历史条目保留当时的 `1.4.x` 内部版本号；自 `4.8.9.1.3` 起，版本号开始使用哈苏原版 FlexColor 追加一位的版本线；Windows 沿用哈苏官方 Windows 最终版 4.8.9.1，macOS 沿用哈苏官方 macOS 最终版 4.8.13。当前版本为 Windows **`4.8.9.1.4`** / macOS **`4.8.13.3`**（Release **`v4.8.13.3`**）。所有日期为本地日期（UTC+8）。
+历史条目保留当时的 `1.4.x` 内部版本号；自 `4.8.9.1.3` 起，版本号开始使用哈苏原版 FlexColor 追加一位的版本线；Windows 沿用哈苏官方 Windows 最终版 4.8.9.1，macOS 沿用哈苏官方 macOS 最终版 4.8.13。当前版本为 Windows **`4.8.9.1.5`** / macOS **`4.8.13.4`**（Release **`v4.8.13.4`**）。所有日期为本地日期（UTC+8）。
+
+## [macOS 4.8.13.4 / Windows 4.8.9.1.5] — 2026-12-22
+
+**灰点连续拖动实时预览版**：改进「去色罩 → 吸取灰点」交互——点击或按住画面拖动灰点即可连续改变取样位置，松开后仍保持取样模式，可继续点击或拖动其他位置反复测试去色罩效果，按 `Esc` 或再次点击「吸取灰点」才退出；黄色十字灰点标记本身也可直接按住拖动实时预览。Windows 版递增至 **`4.8.9.1.5`**、macOS 版递增至 **`4.8.13.4`**，GitHub Release 标签 **`v4.8.13.4`**。
+
+### 新增与改进
+
+- **灰点连续拖动取样**：`densityPicker === 'gray'` 取样后不再自动退出；画面上点击/拖动可实时移动黄色十字灰点；即使未开启取样模式，直接按住黄色十字标记也可拖动。按 `Esc` 取消拖动并恢复拖动前灰点（无原灰点时清除），按 `Esc` 或再次点击「吸取灰点」退出取样模式。
+- **半分辨率实时预览**：`fcr/server.py` 为 `AppState` 新增 `live_raw_preview` 缓存与 `_render_preview_live()`；`POST /api/density/sample` 支持 `live=true`（仅灰点）——仍用全分辨率 `base_raw_preview` 计算灰点取样值，但渲染/JPEG 编码（质量 82）在半分辨率预览上完成，并跳过直方图、统计、缩略图与图库落盘，`preview_size` 仍上报全尺寸保持布局稳定；松开后自动请求全分辨率并保存最终灰点。
+- **前端 latest-wins 队列与状态保护**：`fcr/web/app.js` 拖动期间通过串行队列只保留最新坐标（实测约 85–90 ms/次），等待在途 live 请求完成后再发最终全分辨率请求，避免旧预览覆盖最终灰点；无效区域返回 400 时在按钮下方显示行内警告 `.warn`，不弹 toast 污染状态；松开仍无效则恢复上一个有效灰点位置。`fcr/web/app.css` 新增灰点标记可拖动/悬停/拖动高亮与警告色。
+- **文案与八语言同步**：`fcr/web/index.html`、`app.js` 更新去色罩提示与按钮 title；`i18n-data.js` 由 `build_catalog.py` 重建，新增 14 条灰点拖动相关文案的 zh-TW / en / ja / ar / fr / ru / es 翻译（7 语言 × 930 条 strings）。
+- **测试**：`tests/test_density.py` 新增 `test_appstate_gray_live_preview_uses_half_res_and_keeps_full_sample`（live 返回全尺寸 `preview_size` 但实际 JPEG 700×525，最终请求后灰点一致且 JPEG 回 1400×1050）；`tools/ui_smoke.py` 新增 3 项灰点拖动检查。
+
+### 测试与验证
+
+- **单元测试**：Windows 11 本机 `pytest tests` → **106 passed, 2 skipped**；`node --check` 通过 `app.js`、`i18n.js`、`i18n-data.js`。
+- **真实浏览器 UI 冒烟**：`tools/ui_smoke.py` → **68 / 68 通过**，无未捕获 JS 异常，19 张当前 `4.8.9.1.5` 截图。
+- **真实鼠标 E2E**：CDP `Input.dispatchMouseEvent` 验证按住拖动时 live 半分辨率预览、松开回全分辨率并保持 `density-picking`、退出模式后直接拖黄色标记、拖动中 `Esc` 恢复前灰点、拖至过暗区域显示行内警告且状态不被污染，全程无 JS 错误。
+- **多语言 E2E**：无头 Edge 八语言切换输出 `E2E OK`；新增灰点文案键在 7 个目标语言词典中全部存在。
+- **Windows 产物**：重新构建 `FlexColor_Reborn_Setup_v4.8.9.1.5.exe`、`FlexColor_Reborn_Portable_v4.8.9.1.5.exe`、`FlexColor_Reborn_Portable_v4.8.9.1.5.zip`，安装版/便携版实测版本 `4.8.9.1.5` 并验收灰点拖动接口；macOS arm64 / x64 由 `Build macOS` 工作流构建、签名与冒烟，Release 全部附件实际下载校验 SHA-256、ZIP 结构与下载链接。
+- **版本号同步**：`fcr/__init__.py`、`tools/version_info.txt`、`tools/installer/Setup.cs`、`Uninstall.cs`、`tools/build_macos.py`、`tools/macos_smoke.py`、`tests/test_library_modern.py`、Issue 模板、README（中英）、`SECURITY.md`、`docs/ARCHITECTURE.md`、`docs/COMPATIBILITY.md` 与当前版本条目同步更新；历史 Release 条目保持原样。
 
 ## [macOS 4.8.13.3 / Windows 4.8.9.1.4] — 2026-12-21
 

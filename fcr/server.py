@@ -188,6 +188,9 @@ class AppState:
         self.file_info: dict[str, Any] | None = None
         self.settings_list: dict[str, Any] | None = None
         self.base_raw_preview: np.ndarray | None = None
+        # 灰点拖动时的半分辨率预览缓存：取样仍用全分辨率 base_raw_preview，
+        # 仅显影/编码走小图，保证拖动预览足够跟手，松开后再回全分辨率。
+        self.live_raw_preview: np.ndarray | None = None
         self.raw_preview_jpeg: bytes = b""
         self.preview_jpeg: bytes = b""
         self.preview_rev = 0
@@ -502,6 +505,7 @@ class AppState:
         self.file_info = None
         self.settings_list = None
         self.base_raw_preview = None
+        self.live_raw_preview = None
         self.raw_preview_jpeg = b""
         self.preview_jpeg = b""
         self.preview_size = (0, 0)
@@ -1071,6 +1075,10 @@ class AppState:
             except Exception:  # noqa: BLE001 — 旧版/损坏的图库设置回退为文件内设置
                 self.settings_list = copy.deepcopy(doc.settings_list)
         self.base_raw_preview = np.ascontiguousarray(raw_preview)
+        if max(self.base_raw_preview.shape[:2]) > 900:
+            self.live_raw_preview = np.ascontiguousarray(self.base_raw_preview[::2, ::2])
+        else:
+            self.live_raw_preview = self.base_raw_preview
         self.preview_size = (int(self.base_raw_preview.shape[1]), int(self.base_raw_preview.shape[0]))
         gamma_encoded = raw_max == 16383
         self.raw_preview_jpeg = encode_jpeg(
@@ -1187,6 +1195,31 @@ class AppState:
                 self._write_thumb(entry, thumb)
             self._save_library(force=False)
 
+    def _render_preview_live(self) -> None:
+        """灰点拖动过程中的快速预览：用半分辨率显影与编码，不写图库/缩略图。
+
+        灰点取样值仍由全分辨率 ``density_sample`` 计算，锚点也在全分辨率上
+        重算；这里只跳过高分辨率 RGB 打包、直方图与磁盘同步，把单次刷新压到
+        约 60–90 ms，供快速拖动时连续预览。松开后调用 ``_render_preview``
+        回全分辨率并落盘。
+        """
+        t0 = time.time()
+        corr, desc = self._current()
+        assert self.base_raw_preview is not None
+        if not density.is_enabled(corr):
+            self._render_preview()
+            return
+        raw_live = self.live_raw_preview if self.live_raw_preview is not None else self.base_raw_preview
+        out8 = density.pack_density(raw_live, corr, 8, self.raw_max)
+        if bool(desc.get("Mirror", False)):
+            out8 = out8[:, ::-1] if out8.ndim == 2 else out8[:, ::-1, :]
+        if out8.ndim == 2:
+            out8 = np.repeat(out8[..., None], 3, axis=2)
+        self.preview_jpeg = encode_jpeg(out8, 82)
+        self.last_density = density.analyze(raw_live, corr, self.raw_max)
+        self.preview_rev += 1
+        self.last_develop_ms = round((time.time() - t0) * 1000.0, 1)
+
     def develop(self, settings: Any | None) -> dict[str, Any]:
         if self.settings_list is None:
             raise ApiError("尚未打开任何照片", 409)
@@ -1283,7 +1316,7 @@ class AppState:
         self._render_preview()
         return self.state()
 
-    def density_sample(self, kind: str, x: float, y: float) -> dict[str, Any]:
+    def density_sample(self, kind: str, x: float, y: float, live: bool = False) -> dict[str, Any]:
         corr, desc = self._current()
         corr = copy.deepcopy(corr)
         if not density.is_enabled(corr):
@@ -1303,9 +1336,12 @@ class AppState:
         if kind == "gray" and mirror:
             # 灰点坐标按显示方向保存，供界面在预览图上绘制标记。
             cfg["GrayPointXY"] = [float(x_disp), float(y_disp)]
-            corr["DensityCorrection"] = cfg
+        corr["DensityCorrection"] = cfg
         self._with_corr(corr)
-        self._render_preview()
+        if live and kind == "gray":
+            self._render_preview_live()
+        else:
+            self._render_preview()
         return self.state()
 
     def density_clear_gray(self) -> dict[str, Any]:
@@ -1883,7 +1919,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(st.density_reset())
         elif path == "/api/density/sample":
             self._json(st.density_sample(str(body.get("kind", "base")),
-                                         float(body.get("x", 0.5)), float(body.get("y", 0.5))))
+                                         float(body.get("x", 0.5)), float(body.get("y", 0.5)),
+                                         live=bool(body.get("live", False))))
         elif path == "/api/density/gray/clear":
             self._json(st.density_clear_gray())
         elif path == "/api/density/roll/save":

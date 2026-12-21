@@ -462,6 +462,37 @@ class DensityTiffAndStateTests(unittest.TestCase):
             if getattr(st, "doc", None) is not None:
                 st.doc.close()
 
+    def test_appstate_gray_live_preview_uses_half_res_and_keeps_full_sample(self):
+        import io
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory(prefix="fcr_gray_live_") as td:
+            st = AppState(td)
+            res = st.open_path(DEMO)
+            self.assertEqual(res["preview_size"], [1400, 1050])
+            st.apply_preset("density_negative")
+            rev0 = st.state()["preview_rev"]
+            live = st.density_sample("gray", 0.8, 0.8, live=True)
+            cfg_live = live["settings"]["ImageSettings"][0]["ImageCorrection"]["DensityCorrection"]
+            self.assertTrue(cfg_live["HasGrayPoint"])
+            self.assertEqual(cfg_live["GrayPointXY"], [0.8, 0.8])
+            self.assertTrue(live["density"]["gray"]["balanced"])
+            self.assertLessEqual(live["density"]["gray"]["residual"], 2)
+            self.assertGreater(live["preview_rev"], rev0)
+            # 拖动预览仍报告全尺寸布局，但 JPEG 本身走半分辨率以提速
+            self.assertEqual(live["preview_size"], [1400, 1050])
+            with Image.open(io.BytesIO(st.preview_jpeg)) as im:
+                self.assertEqual(im.size, (700, 525))
+            # 松开后全分辨率重算：灰点原始取样值不因预览分辨率变化
+            final = st.density_sample("gray", 0.8, 0.8)
+            cfg_final = final["settings"]["ImageSettings"][0]["ImageCorrection"]["DensityCorrection"]
+            self.assertEqual(cfg_final["GrayPoint"], cfg_live["GrayPoint"])
+            self.assertGreater(final["preview_rev"], live["preview_rev"])
+            with Image.open(io.BytesIO(st.preview_jpeg)) as im:
+                self.assertEqual(im.size, (1400, 1050))
+            if getattr(st, "doc", None) is not None:
+                st.doc.close()
+
     def test_appstate_tiff_open_export_and_save_guard(self):
         raw, _b, _w = make_negative_raw(24, 32, raw_max=65535)
         with tempfile.TemporaryDirectory(prefix="fcr_tiff_app_") as td:

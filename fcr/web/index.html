@@ -814,13 +814,13 @@
             <div class="density-pick-row">
               <button type="button" class="btn small requires-file density-pick" id="density-pick-base" data-density-pick="base" title="在画面上点击未曝光片基，三通道 Dmin 将落在 95">吸取片基</button>
               <button type="button" class="btn small requires-file density-pick" id="density-pick-white" data-density-pick="white" title="在画面上点击 90% 漫射白/高光区域，三通道 Dmax 将落在 685">吸取白场</button>
-              <button type="button" class="btn small requires-file density-pick" id="density-pick-gray" data-density-pick="gray" title="在画面上点击应为中性灰的区域（灰卡、水泥地、白墙阴影等），自动中和三通道残留偏色（类似 Photoshop 色阶灰点吸管）">吸取灰点</button>
+              <button type="button" class="btn small requires-file density-pick" id="density-pick-gray" data-density-pick="gray" title="在画面上点击或按住拖动中性灰区域（灰卡、水泥地、白墙阴影等），自动中和三通道残留偏色；松开后仍可直接拖动灰点实时预览（类似 Photoshop 色阶灰点吸管）">吸取灰点</button>
             </div>
             <div class="density-gray-row">
               <span class="density-gray-status" id="density-gray-status">灰点平衡：未取样（可选）</span>
               <button type="button" class="btn tiny" id="density-pick-clear-gray" title="清除灰点校准，保留片基/白场与其它密度设置" disabled>清除灰点</button>
             </div>
-            <p class="hint" id="density-pick-hint">点击“吸取片基”后在画面里点选未曝光片基（必须让片基露出，成片再裁掉）；再点“吸取白场”选取高光参考；若画面仍有残留偏色，可用“吸取灰点”点选中性灰参考（如灰卡、水泥地），自动把该点校成 R=G=B。未取样时自动使用 0.5% / 99.5% 密度百分位。</p>
+            <p class="hint" id="density-pick-hint">点击“吸取片基”后在画面里点选未曝光片基（必须让片基露出，成片再裁掉）；再点“吸取白场”选取高光参考；若画面仍有残留偏色，可用“吸取灰点”点选中性灰参考（如灰卡、水泥地），自动把该点校成 R=G=B。灰点放好后可直接在画面上拖动灰点，实时预览去色罩效果。</p>
             <div class="density-codes" id="density-codes">R — · G — · B —</div>
             <div class="density-canvas-wrap">
               <canvas id="density-waveform" width="288" height="92"></canvas>

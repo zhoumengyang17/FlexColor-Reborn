@@ -46,6 +46,9 @@
     density: null,
     densityRolls: [],
     densityPicker: null,
+    grayDrag: null,
+    grayCommitBusy: false,
+    graySuppressClickUntil: 0,
     previewSize: [0, 0],
     previewRev: 0,
     developMs: 0,
@@ -83,6 +86,10 @@
   let developSeq = 0;
   let previewToken = 0;
   let resizeRaf = 0;
+  let grayLiveBusy = false;
+  let grayLiveQueued = null;
+  let grayLivePromise = null;
+  let grayLiveSeq = 0;
 
   // ======================================================================
   // API
@@ -583,21 +590,32 @@
     if (grayClear) grayClear.disabled = !graySel || !state.file;
     const marker = $('#gray-marker');
     if (marker) {
-      if (graySel && state.file) {
+      const drag = state.grayDrag;
+      const dragXY = drag ? { x: drag.x, y: drag.y } : null;
+      if ((graySel || dragXY) && state.file) {
+        const mx = dragXY ? dragXY.x : grayInfo.x;
+        const my = dragXY ? dragXY.y : grayInfo.y;
         marker.hidden = false;
-        marker.style.left = `${clamp(Number(grayInfo.x) || 0, 0, 1) * 100}%`;
-        marker.style.top = `${clamp(Number(grayInfo.y) || 0, 0, 1) * 100}%`;
-        marker.title = `灰点取样位置（中性灰参考）· 8-bit ${grayBefore} → ${grayAfter}`;
+        marker.style.left = `${clamp(Number(mx) || 0, 0, 1) * 100}%`;
+        marker.style.top = `${clamp(Number(my) || 0, 0, 1) * 100}%`;
+        marker.classList.toggle('dragging', !!(drag && drag.active));
+        marker.title = graySel
+          ? `灰点取样位置（中性灰参考，可直接拖动）· 8-bit ${grayBefore} → ${grayAfter}`
+          : '灰点取样位置（拖动到中性灰区域可实时预览）';
       } else {
         marker.hidden = true;
+        marker.classList.remove('dragging');
       }
     }
     const pickHint = $('#density-pick-hint');
     if (pickHint) {
-      if (state.densityPicker === 'base') pickHint.textContent = '正在吸取片基：请在中央画面上点击未曝光的橙色片基边缘（按 Esc 取消）。';
+      pickHint.classList.remove('warn');
+      if (state.grayDrag && state.grayDrag.active) pickHint.textContent = '正在拖动灰点：在画面上连续移动即可实时预览去色罩效果，松开鼠标确定最终位置（按 Esc 取消）。';
+      else if (state.grayDrag && !state.grayDrag.active) pickHint.textContent = '正在应用灰点并生成全分辨率预览…';
+      else if (state.densityPicker === 'base') pickHint.textContent = '正在吸取片基：请在中央画面上点击未曝光的橙色片基边缘（按 Esc 取消）。';
       else if (state.densityPicker === 'white') pickHint.textContent = '正在吸取白场：请在中央画面上点击 90% 漫射白 / 高光参考（按 Esc 取消）。';
-      else if (state.densityPicker === 'gray') pickHint.textContent = '正在吸取灰点：请在中央画面上点击应为中性灰的区域（灰卡、水泥地、白墙阴影等；避开纯白高光与纯黑暗部，按 Esc 取消）。';
-      else pickHint.textContent = '点击“吸取片基”后在画面里点选未曝光片基（必须让片基露出，成片再裁掉）；再点“吸取白场”选取高光参考；若仍有残留偏色，用“吸取灰点”点选中性灰区域，自动把该点校成 R=G=B。未取样时自动使用 0.5% / 99.5% 密度百分位。';
+      else if (state.densityPicker === 'gray') pickHint.textContent = '灰点取样模式：在画面上点击或按住拖动灰点，连续预览不同位置的中性平衡；也可直接拖动画面上的黄色十字灰点。按 Esc 或再次点击“吸取灰点”退出。';
+      else pickHint.textContent = '点击“吸取片基”后在画面里点选未曝光片基（必须让片基露出，成片再裁掉）；再点“吸取白场”选取高光参考；若仍有残留偏色，用“吸取灰点”点选中性灰区域，自动把该点校成 R=G=B。灰点放好后可直接在画面上拖动灰点，实时预览去色罩效果。';
     }
 
     const sel = $('#density-roll-select');
@@ -737,6 +755,30 @@
     ctx.fillStyle = '#5b91ec'; ctx.fillText('B', w - 24, 10);
   }
 
+  function positionGrayMarker(x, y, visible = true) {
+    const marker = $('#gray-marker');
+    if (!marker) return;
+    if (!visible) {
+      marker.hidden = true;
+      marker.classList.remove('dragging');
+      return;
+    }
+    marker.hidden = false;
+    marker.style.left = `${clamp(Number(x) || 0, 0, 1) * 100}%`;
+    marker.style.top = `${clamp(Number(y) || 0, 0, 1) * 100}%`;
+  }
+
+  function grayPointFromClient(clientX, clientY) {
+    const img = $('#img-developed');
+    if (!img) return null;
+    const r = img.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return null;
+    return {
+      x: clamp((clientX - r.left) / r.width, 0, 1),
+      y: clamp((clientY - r.top) / r.height, 0, 1),
+    };
+  }
+
   function updateDensityPickerUi() {
     const active = state.densityPicker;
     $$('.density-pick').forEach((b) => b.classList.toggle('active', b.dataset.densityPick === active));
@@ -751,35 +793,253 @@
   }
 
   function toggleDensityPicker(kind) {
-    if (!state.file) return;
+    if (!state.file || state.grayCommitBusy) return;
+    if (state.grayDrag && (state.grayDrag.active || state.grayDrag.finishing)) return;
     state.densityPicker = state.densityPicker === kind ? null : kind;
     updateDensityPickerUi();
     if (state.densityPicker === 'base') toast('请在画面上点击未曝光片基（Dmin → 95）', 'info', 2400);
     else if (state.densityPicker === 'white') toast('请在画面上点击 90% 漫射白 / 高光参考（Dmax → 685）', 'info', 2400);
-    else if (state.densityPicker === 'gray') toast('请在画面上点击中性灰参考（灰卡 / 水泥地 / 白墙阴影）', 'info', 2600);
+    else if (state.densityPicker === 'gray') toast('点击或按住拖动画面设置灰点；松开后仍可继续拖动灰点实时预览，按 Esc 退出', 'info', 3200);
+  }
+
+  function queueGrayLiveSample(x, y) {
+    grayLiveQueued = { x, y };
+    pumpGrayLiveQueue();
+  }
+
+  function pumpGrayLiveQueue() {
+    if (grayLiveBusy) return;
+    const drag = state.grayDrag;
+    if (!drag || !drag.active || drag.finishing) return;
+    const target = grayLiveQueued;
+    grayLiveQueued = null;
+    if (!target) return;
+    grayLiveBusy = true;
+    const seq = ++grayLiveSeq;
+    const requestPromise = (async () => {
+      try {
+        const st = await apiPost('/api/density/sample', { kind: 'gray', x: target.x, y: target.y, live: true });
+        const cur = state.grayDrag;
+        if (cur && cur === drag && cur.active && !cur.finishing && seq === grayLiveSeq) {
+          cur.error = null;
+          cur.lastValid = { x: target.x, y: target.y };
+          applyServerState(st, { sync: true, keepStatus: true });
+        }
+      } catch (err) {
+        const cur = state.grayDrag;
+        if (cur && cur === drag && cur.active && !cur.finishing) {
+          cur.error = (err && err.message) ? err.message : '此处无法作为灰点';
+          const hint = $('#density-pick-hint');
+          if (hint) {
+            hint.textContent = `灰点位置不可用：${cur.error}（继续拖动到中性灰区域）`;
+            hint.classList.add('warn');
+          }
+        }
+      } finally {
+        grayLiveBusy = false;
+        grayLivePromise = null;
+        const cur = state.grayDrag;
+        if (cur && cur.active && !cur.finishing && grayLiveQueued) pumpGrayLiveQueue();
+      }
+    })();
+    grayLivePromise = requestPromise;
+  }
+
+  function beginGrayDrag(ev, pt, fromMarker) {
+    if (!state.file || state.grayCommitBusy || state.actionBusy) return false;
+    if (state.grayDrag && (state.grayDrag.active || state.grayDrag.finishing)) return false;
+    const wrap = $('#canvas-wrap');
+    if (ev.pointerId !== undefined && wrap && wrap.setPointerCapture) {
+      try { wrap.setPointerCapture(ev.pointerId); } catch (err) { /* ignore */ }
+    }
+    const grayInfo = (state.density && state.density.gray && state.density.gray.enabled) ? state.density.gray : null;
+    const prevXY = grayInfo ? { x: Number(grayInfo.x) || 0, y: Number(grayInfo.y) || 0 } : null;
+    state.grayDrag = {
+      pointerId: ev.pointerId,
+      x: pt.x, y: pt.y,
+      startX: pt.x, startY: pt.y,
+      active: true, finishing: false,
+      fromMarker: !!fromMarker,
+      previous: prevXY,
+      moved: false,
+      error: null,
+    };
+    state.graySuppressClickUntil = performance.now() + 600;
+    document.body.classList.add('gray-dragging');
+    positionGrayMarker(pt.x, pt.y, true);
+    syncDensityControls();
+    queueGrayLiveSample(pt.x, pt.y);
+    return true;
+  }
+
+  function onDensityCanvasPointerDown(ev) {
+    if (!state.file || ev.button !== 0) return;
+    const target = ev.target;
+    if (target && target.closest && target.closest('#split-handle')) return;
+    const markerHit = !!(target && target.closest && target.closest('#gray-marker'));
+    if (!markerHit && state.densityPicker !== 'gray') return;
+    if (state.grayCommitBusy || state.actionBusy) return;
+    if (state.grayDrag && (state.grayDrag.active || state.grayDrag.finishing)) return;
+    const pt = grayPointFromClient(ev.clientX, ev.clientY);
+    if (!pt) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    beginGrayDrag(ev, pt, markerHit);
+  }
+
+  function onGrayPointerMove(ev) {
+    const drag = state.grayDrag;
+    if (!drag || !drag.active || drag.finishing || drag.pointerId !== ev.pointerId) return;
+    const pt = grayPointFromClient(ev.clientX, ev.clientY);
+    if (!pt) return;
+    ev.preventDefault();
+    if (Math.abs(pt.x - drag.startX) > 0.001 || Math.abs(pt.y - drag.startY) > 0.001) drag.moved = true;
+    drag.x = pt.x; drag.y = pt.y;
+    state.graySuppressClickUntil = performance.now() + 600;
+    positionGrayMarker(pt.x, pt.y, true);
+    queueGrayLiveSample(pt.x, pt.y);
+  }
+
+  function onGrayPointerUp(ev) {
+    const drag = state.grayDrag;
+    if (!drag || !drag.active || drag.finishing || drag.pointerId !== ev.pointerId) return;
+    ev.preventDefault();
+    const wrap = $('#canvas-wrap');
+    if (wrap && wrap.releasePointerCapture) {
+      try { wrap.releasePointerCapture(ev.pointerId); } catch (err) { /* ignore */ }
+    }
+    const pt = grayPointFromClient(ev.clientX, ev.clientY) || { x: drag.x, y: drag.y };
+    drag.x = pt.x; drag.y = pt.y;
+    state.graySuppressClickUntil = performance.now() + 600;
+    finishGrayDrag(drag, pt.x, pt.y);
+  }
+
+  function onGrayPointerCancel(ev) {
+    const drag = state.grayDrag;
+    if (!drag || !drag.active || drag.pointerId !== ev.pointerId) return;
+    cancelGrayDrag();
+  }
+
+  async function finalizeGraySample(drag, x, y, opts = {}) {
+    try {
+      const st = await apiPost('/api/density/sample', { kind: 'gray', x, y });
+      if (state.grayDrag === drag) state.grayDrag = null;
+      applyServerState(st, { sync: true, keepStatus: true });
+      if (opts.toast !== false) {
+        toast(st.toast || opts.toastMsg || '灰点已更新：已按中性灰目标校正三通道偏色', 'ok', opts.toastMs || 2600);
+      }
+      setStatus('就绪', 'idle');
+      return true;
+    } catch (err) {
+      if (state.grayDrag === drag) state.grayDrag = null;
+      toast((err && err.message) ? err.message : '灰点取样失败', 'error', 4200);
+      flashError('灰点取样失败');
+      syncDensityControls();
+      setStatus('就绪', 'idle');
+      return false;
+    } finally {
+      state.grayCommitBusy = false;
+      document.body.classList.remove('gray-dragging');
+      syncRequiresFileState();
+    }
+  }
+
+  async function finishGrayDrag(drag, x, y) {
+    if (!drag || !drag.active) return;
+    drag.x = x; drag.y = y;
+    drag.active = false;
+    drag.finishing = true;
+    state.grayCommitBusy = true;
+    grayLiveQueued = null;
+    document.body.classList.remove('gray-dragging');
+    positionGrayMarker(x, y, true);
+    syncDensityControls();
+    const liveTask = grayLivePromise;
+    if (liveTask) { try { await liveTask; } catch (err) { /* ignore */ } }
+    if (state.grayDrag !== drag) {
+      state.grayCommitBusy = false;
+      syncRequiresFileState();
+      return;
+    }
+    await finalizeGraySample(drag, x, y, { toast: true, toastMsg: '灰点已更新：已按中性灰目标校正三通道偏色' });
+  }
+
+  async function commitGraySample(x, y, opts = {}) {
+    if (!state.file || state.grayCommitBusy || state.actionBusy) return false;
+    state.grayCommitBusy = true;
+    const drag = { active: false, finishing: true, x, y, pointerId: null, previous: null, moved: false, error: null };
+    state.grayDrag = drag;
+    document.body.classList.remove('gray-dragging');
+    positionGrayMarker(x, y, true);
+    syncDensityControls();
+    return finalizeGraySample(drag, x, y, opts);
+  }
+
+  async function cancelGrayDrag() {
+    const drag = state.grayDrag;
+    if (!drag || !drag.active || state.grayCommitBusy) return false;
+    drag.active = false;
+    drag.finishing = true;
+    state.grayCommitBusy = true;
+    grayLiveQueued = null;
+    document.body.classList.remove('gray-dragging');
+    positionGrayMarker(drag.x, drag.y, true);
+    syncDensityControls();
+    const liveTask = grayLivePromise;
+    if (liveTask) { try { await liveTask; } catch (err) { /* ignore */ } }
+    if (state.grayDrag !== drag) {
+      state.grayCommitBusy = false;
+      syncRequiresFileState();
+      return true;
+    }
+    try {
+      const prev = drag.previous;
+      const st = prev
+        ? await apiPost('/api/density/sample', { kind: 'gray', x: prev.x, y: prev.y })
+        : await apiPost('/api/density/gray/clear', {});
+      state.grayDrag = null;
+      applyServerState(st, { sync: true, keepStatus: true });
+      toast('已取消灰点拖动', 'info', 1800);
+      setStatus('就绪', 'idle');
+    } catch (err) {
+      state.grayDrag = null;
+      syncDensityControls();
+      setStatus('就绪', 'idle');
+    } finally {
+      state.grayCommitBusy = false;
+      document.body.classList.remove('gray-dragging');
+      syncRequiresFileState();
+    }
+    return true;
   }
 
   async function onDensityCanvasClick(ev) {
-    if (!state.densityPicker || !state.file) return;
-    const img = $('#img-developed');
-    if (!img) return;
-    const r = img.getBoundingClientRect();
-    if (r.width <= 0 || r.height <= 0) return;
-    const x = clamp((ev.clientX - r.left) / r.width, 0, 1);
-    const y = clamp((ev.clientY - r.top) / r.height, 0, 1);
+    if (!state.file) return;
+    if (performance.now() < state.graySuppressClickUntil) {
+      state.graySuppressClickUntil = 0;
+      return;
+    }
     const kind = state.densityPicker;
+    if (!kind) return;
+    const pt = grayPointFromClient(ev.clientX, ev.clientY);
+    if (!pt) return;
     ev.preventDefault();
     ev.stopPropagation();
+    if (kind === 'gray') {
+      // 灰点取样不再一次点击后退出：保持取样模式，可直接继续点击或拖动灰点实时预览。
+      if (state.grayDrag || state.grayCommitBusy || state.actionBusy) return;
+      await commitGraySample(pt.x, pt.y, { toastMsg: '灰点已取样：可继续在画面上拖动灰点实时预览，按 Esc 退出', toastMs: 3200 });
+      return;
+    }
     state.densityPicker = null;
     updateDensityPickerUi();
     const pickedMsg = kind === 'base' ? '片基已取样：三通道 Dmin → 95'
-      : kind === 'white' ? '白场已取样：三通道 Dmax → 685'
-        : '灰点已取样：已按中性灰目标校正三通道偏色';
-    await runDensityAction('/api/density/sample', { kind, x, y }, pickedMsg);
+      : '白场已取样：三通道 Dmax → 685';
+    await runDensityAction('/api/density/sample', { kind, x: pt.x, y: pt.y }, pickedMsg);
   }
 
   async function runDensityAction(path, body, okMsg) {
-    if (!state.file || state.actionBusy) return false;
+    if (!state.file || state.actionBusy || state.grayCommitBusy) return false;
     state.actionBusy = true;
     setStatus('去色罩处理中…', 'busy');
     try {
@@ -2884,6 +3144,7 @@
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         closeMenus();
+        if (state.grayDrag && state.grayDrag.active) { e.preventDefault(); cancelGrayDrag(); return; }
         if (state.densityPicker) { cancelDensityPicker(); return; }
         $$('.modal-backdrop').forEach((m) => {
           if (!m.classList.contains('hidden')) {
@@ -2986,9 +3247,22 @@
       toggleDensityPicker(b.dataset.densityPick);
     }));
     const densityClearGray = $('#density-pick-clear-gray');
-    if (densityClearGray) densityClearGray.addEventListener('click', () => runDensityAction('/api/density/gray/clear', {}, '已清除灰点校准'));
+    if (densityClearGray) densityClearGray.addEventListener('click', () => {
+      if (state.grayDrag && state.grayDrag.active) return;
+      if (state.densityPicker === 'gray') {
+        state.densityPicker = null;
+        updateDensityPickerUi();
+      }
+      runDensityAction('/api/density/gray/clear', {}, '已清除灰点校准');
+    });
     const canvasWrap = $('#canvas-wrap');
-    if (canvasWrap) canvasWrap.addEventListener('click', onDensityCanvasClick, true);
+    if (canvasWrap) {
+      canvasWrap.addEventListener('click', onDensityCanvasClick, true);
+      canvasWrap.addEventListener('pointerdown', onDensityCanvasPointerDown, true);
+      canvasWrap.addEventListener('pointermove', onGrayPointerMove, true);
+      canvasWrap.addEventListener('pointerup', onGrayPointerUp, true);
+      canvasWrap.addEventListener('pointercancel', onGrayPointerCancel, true);
+    }
     $$('[data-density-bind]').forEach((inp) => {
       const apply = () => {
         const cfg = densityCfg(true);

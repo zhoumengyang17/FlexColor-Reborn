@@ -110,7 +110,7 @@
 | 图库与批量任务 | ✅ | 图库条目 id=`sha1(normcase resolved path)[:12]`；文件夹递归导入上限 5000；移除/清空只改索引不删源文件；批量导出重名自动加 `_2`、`_3` 不覆盖；批量任务串行执行，期间可经无锁 `/api/progress` 查询进度 |
 | 并发 | ✅ | `ThreadingHTTPServer` + `RLock`，操作串行；没有多用户/多会话隔离 |
 | 超大 3F（>1 亿像素）的内存占用 | ⚠️ | 交互打开只取轻量预览（IFD2 / IFD0 抽样），不载入整幅 raw；导出/另存 3F 时才懒加载整幅 raw 并缓存（uint16，2 字节/样本），1.2 亿像素约 0.7 GB，全分辨率显影/导出可能另占数 GB 内存 |
-| Windows / macOS / Linux | ✅ | 模拟器、3F、显影、Web、CLI 全平台；macOS 提供 arm64 / x64 原生 `.app` / `.dmg` / `.zip` 安装包（macOS 4.8.13.3，最低 macOS 11.0；Windows 4.8.9.1.4，Release v4.8.13.3）：`fcr/desktop.py` 使用 `~/Library/Application Support/FlexColor Reborn` 与 POSIX 文件锁，`fcr/dialogs.py` 用 `osascript` 原生多选文件/文件夹，系统主题读取 `defaults read -g AppleInterfaceStyle`，快捷键 ⌘O/⌘S/⌘E；ad-hoc 签名，首次打开需右键打开或移除 quarantine；`win_scsi.py` 实机 SCSI 传输仅 Windows |
+| Windows / macOS / Linux | ✅ | 模拟器、3F、显影、Web、CLI 全平台；macOS 提供 arm64 / x64 原生 `.app` / `.dmg` / `.zip` 安装包（macOS 4.8.13.4，最低 macOS 11.0；Windows 4.8.9.1.5，Release v4.8.13.4）：`fcr/desktop.py` 使用 `~/Library/Application Support/FlexColor Reborn` 与 POSIX 文件锁，`fcr/dialogs.py` 用 `osascript` 原生多选文件/文件夹，系统主题读取 `defaults read -g AppleInterfaceStyle`，快捷键 ⌘O/⌘S/⌘E；ad-hoc 签名，首次打开需右键打开或移除 quarantine；`win_scsi.py` 实机 SCSI 传输仅 Windows |
 | 在 Windows 上以中文路径工作 | ✅ | 全链路 `pathlib` + UTF-8；实测中文与含空格路径正常 |
 
 ## 5. 已实测环境与结果
@@ -122,13 +122,14 @@
 - **CLI 冒烟**：`info`、`develop`（16-bit TIFF、JPEG、PNG）、`make3f`、`scan --simulate chart`、`firmware --plan`、`doctor` 全部通过。
 - **内置示例**：`examples/demo_848.fff` 为 2244×1683 · 950 dpi · 6×4.5 · take 3 · 24.97 MB（26,183,813 B），由 `assets/demo_scene.jpg` 模拟扫描生成。
 
-### 5.1 macOS 4.8.13.3 / Windows 4.8.9.1.4 验证（当前）
+### 5.1 macOS 4.8.13.4 / Windows 4.8.9.1.5 验证（当前）
 
-- **八语言界面（当前）**：界面支持 `zh-CN`（简体中文，默认）、`zh-TW`（繁體中文）、`en`（English）、`ja`（日本語）、`ar`（العربية）、`fr`（Français）、`ru`（Русский）、`es`（Español）共 8 种语言；菜单栏右侧语言选择器即时切换（无刷新），持久化到 `localStorage['fcr.lang']` 与 `library.json` 的 `ui_language`，并通过 `POST /api/language` 同步服务端；阿拉伯语 `dir="rtl"` 镜像布局；静态文案、动态 toast / 状态 / 弹窗、画布文案与 13 个帮助块完整本地化（无外部依赖 `i18n.js` + `i18n-data.js`）。
-- **平台版本号**：`version_for_platform("win32") == "4.8.9.1.4"`、`version_for_platform("darwin") == "4.8.13.3"`；`fcr.__version__`、界面页脚 / 关于框、CLI、API 与各自平台安装包一致。
-- **Windows 11 本机**：`pytest tests` → **105 passed, 2 skipped**（新增 `tests/test_web.py` 八语言静态资源/选项契约测试与 `/api/language` 8 语言切换、别名归一、非法值 400、`library.json` 持久化测试）；真实浏览器 UI 冒烟 `tools/ui_smoke.py` **65 / 65 通过**（19 张当前 `4.8.9.1.4` 截图，无未捕获 JS 异常，修复批量导出完成瞬间过期 `/api/progress` 响应重显进度条竞态）；`node --check` 通过 `i18n.js`、`i18n-data.js`、`app.js`；无头 Edge E2E 循环 8 语言通过（`html lang/dir`、阿拉伯语 RTL、帮助块与动态 toast、`localStorage` + 服务端同步、法语刷新保持、无 `[[n]]` 残留）；`zh-CN/en/ru/ar/ja` 1360×900 截图横向溢出检查 `bad: []`，版本页脚全部译文正常。
-- **Windows 产物（4.8.9.1.4）**：重新构建 `FlexColor_Reborn_Setup_v4.8.9.1.4.exe`、`FlexColor_Reborn_Portable_v4.8.9.1.4.exe` / `.zip`；单文件便携版与静默安装后的安装版实测 `/api/state` 版本 `4.8.9.1.4`、含 `i18n.js` / `i18n-data.js`、`POST /api/language fr` 生效并写入 `library.json`，静默卸载清理干净。
-- **macOS 真实构建（4.8.13.3）**：由 GitHub Actions `Build macOS` 工作流在 `macos-latest`（arm64）与 `macos-15-intel`（x64）上构建、ad-hoc 签名、`tools/macos_smoke.py` 验证 `/api/state` 与 `Info.plist` 版本 `4.8.13.3`、`LSMinimumSystemVersion=11.0`；结论与 SHA-256 以 Release `v4.8.13.3` 的 `SHA256SUMS.txt` 与 CI 运行记录为准。
+- **灰点连续拖动实时预览（当前）**：去色罩「吸取灰点」取样后保持取样模式，点击/按住拖动画面可连续移动灰点并实时预览去色罩；松开后仍可继续拖动测试，黄色十字标记也可直接拖动；`Esc` 取消拖动并恢复原灰点，无效区域（过暗/高光溢出）原位灰点不被污染。后端 `live=true` 使用 `live_raw_preview` 半分辨率渲染并跳过直方图/图库落盘，松开后自动回全分辨率保存最终灰点。
+- **八语言界面（自 4.8.9.1.4 / 4.8.13.3 起）**：界面支持 `zh-CN`、`zh-TW`、`en`、`ja`、`ar`、`fr`、`ru`、`es` 共 8 种语言；菜单栏右侧语言选择器即时切换（无刷新），持久化到 `localStorage['fcr.lang']` 与 `library.json` 的 `ui_language`，并通过 `POST /api/language` 同步服务端；阿拉伯语 `dir="rtl"` 镜像布局；静态文案、动态 toast / 状态 / 弹窗、画布文案与 13 个帮助块完整本地化（无外部依赖 `i18n.js` + `i18n-data.js`）；灰点拖动新增文案已同步 7 个目标语言词典（930 条/语言）。
+- **平台版本号**：`version_for_platform("win32") == "4.8.9.1.5"`、`version_for_platform("darwin") == "4.8.13.4"`；`fcr.__version__`、界面页脚 / 关于框、CLI、API 与各自平台安装包一致。
+- **Windows 11 本机**：`pytest tests` → **106 passed, 2 skipped**（含 `test_appstate_gray_live_preview_uses_half_res_and_keeps_full_sample`）；真实浏览器 UI 冒烟 `tools/ui_smoke.py` **68 / 68 通过**（19 张当前 `4.8.9.1.5` 截图，含 3 项灰点拖动检查，无未捕获 JS 异常）；真实鼠标 CDP 拖动 E2E 通过（实时预览、松开保持模式、直接拖标记、`Esc` 取消恢复、过暗区域原位保护）；`node --check` 通过 `i18n.js`、`i18n-data.js`、`app.js`；无头 Edge 八语言 E2E 输出 `E2E OK`。
+- **Windows 产物（4.8.9.1.5）**：重新构建 `FlexColor_Reborn_Setup_v4.8.9.1.5.exe`、`FlexColor_Reborn_Portable_v4.8.9.1.5.exe` / `.zip`；单文件便携版与静默安装后的安装版实测 `/api/state` 版本 `4.8.9.1.5`、含 `i18n.js` / `i18n-data.js`、灰点 `live=true` 实时取样接口正常，静默卸载清理干净。
+- **macOS 真实构建（4.8.13.4）**：由 GitHub Actions `Build macOS` 工作流在 `macos-latest`（arm64）与 `macos-15-intel`（x64）上构建、ad-hoc 签名、`tools/macos_smoke.py` 验证 `/api/state` 与 `Info.plist` 版本 `4.8.13.4`、`LSMinimumSystemVersion=11.0`；结论与 SHA-256 以 Release `v4.8.13.4` 的 `SHA256SUMS.txt` 与 CI 运行记录为准。
 
 ### 5.2 macOS 4.8.13.2 / Windows 4.8.9.1.3 验证（历史）
 

@@ -600,6 +600,87 @@ class Runner:
                        f"gray={ginfo} · ui={gray_ui['status'][:80]}")
             time.sleep(0.35)
             self.shot(cdp, "22_density_gray_point.png")
+
+            # 灰点拖动实时预览：按住画面移动灰点 → 半分辨率预览实时刷新；松开回全分辨率并保持取样模式
+            def mouse_ev(kind, x, y, buttons):
+                cdp.call("Input.dispatchMouseEvent", {
+                    "type": kind, "x": x, "y": y,
+                    "button": "left" if kind in ("mousePressed", "mouseReleased") else "none",
+                    "buttons": buttons, "clickCount": 1 if kind != "mouseMoved" else 0,
+                })
+
+            drag_rect = cdp.js("""(() => { const r = document.querySelector('#img-developed').getBoundingClientRect();
+              return {x: r.left, y: r.top, w: r.width, h: r.height}; })()""")
+            sx = drag_rect["x"] + drag_rect["w"] * 0.5
+            sy = drag_rect["y"] + drag_rect["h"] * 0.5
+            mouse_ev("mouseMoved", sx, sy, 0)
+            mouse_ev("mousePressed", sx, sy, 1)
+            time.sleep(0.12)
+            for fx, fy in ((0.52, 0.53), (0.55, 0.57)):
+                mouse_ev("mouseMoved", drag_rect["x"] + drag_rect["w"] * fx,
+                         drag_rect["y"] + drag_rect["h"] * fy, 1)
+                time.sleep(0.18)
+            st_live = self.wait_state(
+                lambda s: abs((current_corr(s).get("DensityCorrection", {}).get("GrayPointXY") or [0, 0])[0] - 0.55) < 0.01
+                and abs((current_corr(s).get("DensityCorrection", {}).get("GrayPointXY") or [0, 0])[1] - 0.57) < 0.01)
+            self.wait_js(cdp, "document.querySelector('#img-developed').naturalWidth === 700")
+            live_ui = cdp.js("""(() => ({
+              dragging: document.body.classList.contains('gray-dragging'),
+              markerLeft: document.querySelector('#gray-marker').style.left,
+              markerTop: document.querySelector('#gray-marker').style.top,
+              natW: document.querySelector('#img-developed').naturalWidth,
+            }))()""")
+            self.check("灰点拖动：按住移动实时刷新半分辨率预览、标记跟随且服务端灰点位置更新",
+                       live_ui["dragging"] and live_ui["natW"] == 700
+                       and abs(float(live_ui["markerLeft"].rstrip('%')) - 55.0) < 0.8
+                       and abs(float(live_ui["markerTop"].rstrip('%')) - 57.0) < 0.8
+                       and st_live["preview_rev"] > st_gray["preview_rev"],
+                       f"ui={live_ui} rev={st_gray['preview_rev']}->{st_live['preview_rev']}")
+            mouse_ev("mouseReleased", drag_rect["x"] + drag_rect["w"] * 0.55,
+                     drag_rect["y"] + drag_rect["h"] * 0.57, 0)
+            self.wait_js(cdp, "document.querySelector('#img-developed').naturalWidth === 1400")
+            st_drag_done = self.wait_state(
+                lambda s: s.get("preview_rev", 0) > st_live["preview_rev"]
+                and abs((current_corr(s).get("DensityCorrection", {}).get("GrayPointXY") or [0, 0])[0] - 0.55) < 0.01)
+            drag_ui = cdp.js("""(() => ({
+              pickerActive: document.querySelector('#density-pick-gray').classList.contains('active'),
+              picking: document.body.classList.contains('density-picking'),
+              dragging: document.body.classList.contains('gray-dragging'),
+              markerLeft: document.querySelector('#gray-marker').style.left,
+              markerTop: document.querySelector('#gray-marker').style.top,
+            }))()""")
+            self.check("灰点拖动松开：回全分辨率并保持灰点取样模式，可继续点击或拖动",
+                       drag_ui["pickerActive"] and drag_ui["picking"] and not drag_ui["dragging"]
+                       and abs(float(drag_ui["markerLeft"].rstrip('%')) - 55.0) < 0.8
+                       and drag_ui["markerTop"] == "57%"
+                       and st_drag_done["preview_rev"] > st_live["preview_rev"],
+                       f"ui={drag_ui} rev={st_drag_done['preview_rev']}")
+
+            # 退出灰点取样模式后，直接拖动画面上的黄色十字标记同样实时预览
+            cdp.js("document.querySelector('#density-pick-gray').click()")
+            self.wait_js(cdp, "!document.body.classList.contains('density-picking')")
+            marker_c = cdp.js("""(() => { const r = document.querySelector('#gray-marker').getBoundingClientRect();
+              return {x: r.left + r.width / 2, y: r.top + r.height / 2}; })()""")
+            mouse_ev("mouseMoved", marker_c["x"], marker_c["y"], 0)
+            mouse_ev("mousePressed", marker_c["x"], marker_c["y"], 1)
+            time.sleep(0.12)
+            for fx, fy in ((0.51, 0.56), (0.48, 0.55)):
+                mouse_ev("mouseMoved", drag_rect["x"] + drag_rect["w"] * fx,
+                         drag_rect["y"] + drag_rect["h"] * fy, 1)
+                time.sleep(0.18)
+            self.wait_js(cdp, "document.querySelector('#img-developed').naturalWidth === 700")
+            st_marker_live = self.wait_state(
+                lambda s: abs((current_corr(s).get("DensityCorrection", {}).get("GrayPointXY") or [0, 0])[0] - 0.48) < 0.01)
+            self.check("灰点标记直接拖动：无需开启吸管即可实时预览",
+                       st_marker_live["preview_rev"] > st_drag_done["preview_rev"]
+                       and not cdp.js("document.body.classList.contains('density-picking')"),
+                       f"rev={st_drag_done['preview_rev']}->{st_marker_live['preview_rev']}")
+            mouse_ev("mouseReleased", drag_rect["x"] + drag_rect["w"] * 0.48,
+                     drag_rect["y"] + drag_rect["h"] * 0.55, 0)
+            self.wait_js(cdp, "document.querySelector('#img-developed').naturalWidth === 1400", timeout=20)
+            self.wait_state(lambda s: s.get("preview_rev", 0) > st_marker_live["preview_rev"])
+            time.sleep(0.25)
+
             cdp.js("document.querySelector('#density-pick-clear-gray').click()")
             st_gray_clear = self.wait_state(lambda s: not current_corr(s).get("DensityCorrection", {}).get("HasGrayPoint")
                                             and not s.get("density", {}).get("gray", {}).get("enabled"))
