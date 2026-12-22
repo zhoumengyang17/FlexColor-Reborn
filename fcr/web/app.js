@@ -116,7 +116,7 @@
     batchEstimate: null,
     batchEstimateReq: 0,
     batchEstimateTimer: null,
-    // HSL / 胶片特效 / 智能除尘 / 目标调整（4.8.9.1.11+）
+    // HSL / 胶片特效 / 智能除尘 / 目标调整（4.8.9.1.12+）
     hslBand: 'red',
     targetMode: null,          // null | 'hsl' | 'curve'
     targetMetric: 's',         // 'h' | 's' | 'l'
@@ -126,9 +126,14 @@
     developLabel: '调整参数',
   };
 
+  let editActionBusy = false;
+  let densityActionEpoch = 0;
+  let densityActionChain = Promise.resolve();
   let developTimer = null;
   let developAbort = null;
   let developSeq = 0;
+  let developPending = false;
+  let developRunning = null;
   let previewToken = 0;
   let resizeRaf = 0;
   let grayLiveBusy = false;
@@ -495,12 +500,25 @@
   }
 
   function resetEditTransientState() {
+    densityActionEpoch += 1;
+    if (developTimer) { clearTimeout(developTimer); developTimer = null; }
+    if (developAbort) { try { developAbort.abort(); } catch (e) { /* ignore */ } developAbort = null; }
+    developPending = false;
+    developSeq += 1;
+    if (state.cropFlushTimer) { clearTimeout(state.cropFlushTimer); state.cropFlushTimer = null; }
+    if (state.cropResetRetryTimer) { clearTimeout(state.cropResetRetryTimer); state.cropResetRetryTimer = null; }
+    state.cropPending = null;
+    state.cropResetPending = false;
     state.retouchDrag = null;
     state.cropDrag = null;
+    state.targetDrag = null;
     state.overlayHover = null;
     state.cloneSource = null;
-    if (state.cropTimer) { clearTimeout(state.cropTimer); state.cropTimer = null; }
-    if (state.cropBusy) state.cropBusy = false;
+    state.pendingStroke = null;
+    state.grayDrag = null;
+    grayLiveQueued = null;
+    grayLiveSeq += 1;
+    document.body.classList.remove('gray-dragging');
     drawEditOverlay();
   }
 
@@ -998,6 +1016,9 @@
 
   async function finalizeGraySample(drag, x, y, opts = {}) {
     try {
+      // 先把尚未落盘的显影/裁剪参数结算掉，避免灰点结果与刚拖动的参数互相覆盖。
+      await settlePendingCrop();
+      await flushDevelopNow();
       const st = await apiPost('/api/density/sample', { kind: 'gray', x, y });
       if (state.grayDrag === drag) state.grayDrag = null;
       applyServerState(st, { sync: true, keepStatus: true });
@@ -1114,25 +1135,41 @@
     await runDensityAction('/api/density/sample', { kind, x: pt.x, y: pt.y }, pickedMsg);
   }
 
-  async function runDensityAction(path, body, okMsg) {
-    if (!state.file || state.actionBusy || state.grayCommitBusy) return false;
-    state.actionBusy = true;
-    setStatus('去色罩处理中…', 'busy');
-    try {
-      const st = await apiPost(path, body || {});
-      applyServerState(st, { sync: true, keepStatus: true });
-      if (st.toast) toast(st.toast, 'ok', 2800);
-      else if (okMsg) toast(okMsg, 'ok', 2600);
-      setStatus('就绪', 'idle');
-      return true;
-    } catch (err) {
-      toast(err.message || '去色罩操作失败', 'error', 4200);
-      flashError('去色罩操作失败');
-      return false;
-    } finally {
-      state.actionBusy = false;
-      syncRequiresFileState();
-    }
+  function runDensityAction(path, body, okMsg) {
+    if (!state.file) return Promise.resolve(false);
+    const epoch = densityActionEpoch;
+    const fileId = state.activeId;
+    const filePath = state.file.path;
+    const samePhoto = () => epoch === densityActionEpoch && !!state.file
+      && state.activeId === fileId && state.file.path === filePath;
+    const task = async () => {
+      if (!samePhoto() || state.grayCommitBusy) return false;
+      if (state.actionBusy) return false;
+      state.actionBusy = true;
+      setStatus('去色罩处理中…', 'busy');
+      try {
+        await settlePendingCrop();
+        await flushDevelopNow();
+        if (!samePhoto()) return false;
+        const st = await apiPost(path, body || {});
+        if (!samePhoto()) return false;
+        applyServerState(st, { sync: true, keepStatus: true });
+        if (st.toast) toast(st.toast, 'ok', 2800);
+        else if (okMsg) toast(okMsg, 'ok', 2600);
+        setStatus('就绪', 'idle');
+        return true;
+      } catch (err) {
+        toast(err.message || '去色罩操作失败', 'error', 4200);
+        flashError('去色罩操作失败');
+        return false;
+      } finally {
+        state.actionBusy = false;
+        syncRequiresFileState();
+      }
+    };
+    const p = densityActionChain.then(task, task);
+    densityActionChain = p.catch(() => false);
+    return p;
   }
 
   // ======================================================================
@@ -1556,18 +1593,24 @@
     if (!state.settings) return;
     state.developLabel = label || '调整参数';
     clearTimeout(developTimer);
-    developTimer = setTimeout(doDevelop, delay);
+    // 立刻推进序号并中止在途请求：拖动期间旧响应绝不能覆盖刚输入的新值。
+    developSeq += 1;
+    if (developAbort) { try { developAbort.abort(); } catch (e) { /* ignore */ } developAbort = null; }
+    developPending = true;
+    developTimer = setTimeout(() => { developTimer = null; runDevelop(); }, delay);
   }
 
   async function doDevelop() {
-    if (!state.settings) return;
-    const seq = ++developSeq;
+    if (!state.settings) { developPending = false; return true; }
+    const seq = developSeq;
+    developPending = false;
     if (developAbort) { try { developAbort.abort(); } catch (e) { /* ignore */ } }
-    developAbort = new AbortController();
+    const controller = new AbortController();
+    developAbort = controller;
     setStatus('显影中…', 'busy');
     try {
-      const st = await apiPost('/api/develop', { settings: state.settings, label: state.developLabel || '调整参数' }, { signal: developAbort.signal });
-      if (seq !== developSeq) return;
+      const st = await apiPost('/api/develop', { settings: state.settings, label: state.developLabel || '调整参数' }, { signal: controller.signal });
+      if (seq !== developSeq) return false;
       state.settings = st.settings;
       state.histogram = st.histogram;
       state.stats = st.stats;
@@ -1588,12 +1631,39 @@
       updateStatusRight();
       scheduleExportPreview();
       setStatus('就绪', 'idle');
+      return true;
     } catch (err) {
-      if (err && err.name === 'AbortError') return;
-      if (seq !== developSeq) return;
+      if (err && err.name === 'AbortError') return false;
+      if (seq !== developSeq) return false;
       toast(err.message || '显影失败', 'error', 4200);
       flashError('显影失败');
+      setStatus('就绪', 'idle');
+      return false;
+    } finally {
+      if (developAbort === controller) developAbort = null;
     }
+  }
+
+  function runDevelop() {
+    if (developTimer) { clearTimeout(developTimer); developTimer = null; }
+    const p = doDevelop();
+    developRunning = p;
+    p.finally(() => { if (developRunning === p) developRunning = null; });
+    return p;
+  }
+
+  async function flushDevelopNow() {
+    // 把仍在防抖队列里的显影立即发送并等待结果，避免随后的裁剪/导出/切换读到旧参数。
+    if (developTimer) { clearTimeout(developTimer); developTimer = null; }
+    for (let i = 0; i < 8; i++) {
+      if (developRunning) {
+        try { await developRunning; } catch (e) { /* ignore */ }
+      }
+      if (!developPending) return true;
+      const ok = await runDevelop();
+      if (!ok && !developPending) return false;
+    }
+    return !developPending && !developRunning;
   }
 
   function preloadPreview(rev, opts = {}) {
@@ -2654,8 +2724,11 @@
   }
 
   async function applyPreset(id) {
-    if (!state.settings || state.actionBusy) return;
+    if (!state.settings || state.actionBusy || state.editBusy || state.cropBusy || state.grayCommitBusy || editActionBusy) return;
+    state.actionBusy = true;
     try {
+      if (!(await settlePendingCrop())) { toast('裁剪参数尚未应用完成，请稍候重试', 'warn', 2400); return; }
+      await flushDevelopNow();
       setStatus('应用预设…', 'busy');
       const st = await apiPost('/api/preset', { id });
       applyServerState(st, { sync: true });
@@ -2663,6 +2736,10 @@
     } catch (err) {
       toast(err.message || '应用预设失败', 'error', 4000);
       flashError('应用预设失败');
+      setStatus('就绪', 'idle');
+    } finally {
+      state.actionBusy = false;
+      syncRequiresFileState();
     }
   }
 
@@ -2956,7 +3033,8 @@
       html += ctxItem('reset', '重置为原设置');
       html += '<div class="ctx-sep"></div>';
       html += ctxItem('export', '导出当前照片…', { key: 'Ctrl+E' });
-      html += ctxItem('save3f', '另存为 3F…', { key: 'Ctrl+S' });
+      const canvasTiff = state.file.kind === 'tiff' || state.file.raw_encoding === 'tiff16';
+      html += ctxItem('save3f', canvasTiff ? '另存为 3F…（TIFF 来源不支持）' : '另存为 3F…', { key: 'Ctrl+S', disabled: canvasTiff });
     } else {
       html += ctxItem('open', '打开此照片', { disabled: !!(entry && entry.active) });
       html += ctxItem('virtual-copy', '创建虚拟副本');
@@ -3043,11 +3121,20 @@
   }
 
   async function librarySwitch(id) {
-    if (!id || id === state.activeId || state.actionBusy) return;
+    const grayBusy = state.grayCommitBusy || (state.grayDrag && (state.grayDrag.active || state.grayDrag.finishing));
+    if (grayBusy) { toast('正在应用灰点，请稍候再切换照片…', 'info', 1800); return; }
+    if (!id || id === state.activeId || state.actionBusy || state.editBusy || state.cropBusy || editActionBusy) return;
     state.actionBusy = true;
     renderLibraryUi();
-    setStatus('正在切换照片…', 'busy');
     try {
+      // 切走前先把当前照片尚未发送的显影 / 裁剪防抖提交到原照片，避免定时器落到新照片上。
+      if (!(await settlePendingCrop())) {
+        toast('裁剪参数尚未应用完成，请稍候重试', 'warn', 2400);
+        return;
+      }
+      await flushDevelopNow();
+      if (state.activeId === id) return;
+      setStatus('正在切换照片…', 'busy');
       const st = await apiPost('/api/library/switch', { id });
       applyServerState(st, { sync: true });
       setStatus('就绪', 'idle');
@@ -3070,10 +3157,12 @@
   }
 
   async function libraryRemove(id) {
-    if (!id || state.actionBusy || state.batch.running) return;
+    if (!id || state.actionBusy || state.batch.running || editActionBusy) return;
     const it = (state.library || []).find((x) => x.id === id);
     state.actionBusy = true;
     try {
+      if (!(await settlePendingCrop())) { toast('裁剪参数尚未应用完成，请稍候重试', 'warn', 2400); return; }
+      await flushDevelopNow();
       const st = await apiPost('/api/library/remove', { id });
       applyServerState(st, { sync: true });
       toast(`已从图库移除：${it ? it.name : id}（源文件未删除）`, 'ok', 2600);
@@ -3116,6 +3205,8 @@
     state.actionBusy = true;
     setStatus('正在清空图库…', 'busy');
     try {
+      if (!(await settlePendingCrop())) { toast('裁剪参数尚未应用完成，请稍候重试', 'warn', 2400); setStatus('就绪', 'idle'); return; }
+      await flushDevelopNow();
       const st = await apiPost('/api/library/clear', {});
       applyServerState(st, { sync: true });
       toast('图库已清空（源文件未受影响）', 'ok', 2600);
@@ -3201,12 +3292,15 @@
   async function importPaths(paths) {
     const list = (Array.isArray(paths) ? paths : [paths]).map((s) => String(s || '').trim()).filter(Boolean);
     if (!list.length) { toast('请输入文件或文件夹路径', 'warn'); return; }
-    if (state.actionBusy) return;
+    if (state.actionBusy || editActionBusy) return;
     state.actionBusy = true;
     renderLibraryUi();
-    setStatus(list.length > 1 ? `正在导入 ${list.length} 项…` : '正在导入照片…', 'busy');
-    startProgressPolling();
     try {
+      // 导入会把 active 切到新照片；先把当前照片的显影 / 裁剪防抖提交完。
+      if (!(await settlePendingCrop())) { toast('裁剪参数尚未应用完成，请稍候重试', 'warn', 2400); return; }
+      await flushDevelopNow();
+      setStatus(list.length > 1 ? `正在导入 ${list.length} 项…` : '正在导入照片…', 'busy');
+      startProgressPolling();
       const st = await apiPost('/api/library/add', { paths: list });
       stopProgressPolling(true);
       applyServerState(st, { sync: true });
@@ -3314,9 +3408,16 @@
       toast('仅支持导入 .fff / .3f 3F 文件或 .tif / .tiff 16-bit TIFF', 'warn', 4200);
       return;
     }
-    if (state.actionBusy || state.batch.running) return;
+    if (state.actionBusy || state.batch.running || editActionBusy) return;
     state.actionBusy = true;
     renderLibraryUi();
+    if (!(await settlePendingCrop())) {
+      state.actionBusy = false;
+      renderLibraryUi();
+      toast('裁剪参数尚未应用完成，请稍候重试', 'warn', 2400);
+      return;
+    }
+    await flushDevelopNow();
     closeModal('modal-open');
     const wrap = $('#fs-progress');
     if (wrap) wrap.classList.remove('hidden', 'done');
@@ -3395,7 +3496,7 @@
   async function runBatchAuto() {
     const lib = state.library || [];
     if (!lib.length) { toast('图库为空，请先导入照片', 'warn'); return; }
-    if (state.actionBusy || state.batch.running) return;
+    if (state.actionBusy || state.batch.running || editActionBusy) return;
     const editedCount = lib.filter((x) => x.edited).length;
     if (editedCount > 0) {
       const ok = await showConfirm('批量自动校正',
@@ -3405,9 +3506,12 @@
     }
     state.actionBusy = true;
     renderLibraryUi();
-    setStatus(`正在批量自动校正 ${lib.length} 张照片…`, 'busy');
-    startProgressPolling();
     try {
+      if (!(await settlePendingCrop())) { toast('裁剪参数尚未应用完成，请稍候重试', 'warn', 2400); return; }
+      await flushDevelopNow();
+      // 批量自动会覆盖每张照片的显影设置，必须等当前照片的显影 / 裁剪先落盘。
+      setStatus(`正在批量自动校正 ${lib.length} 张照片…`, 'busy');
+      startProgressPolling();
       const st = await apiPost('/api/library/auto', {});
       stopProgressPolling(true);
       applyServerState(st, { sync: true });
@@ -3493,7 +3597,7 @@
   async function runBatchExport() {
     const lib = state.library || [];
     if (!lib.length) { toast('图库为空，请先导入照片', 'warn'); return; }
-    if (state.actionBusy || state.batch.running) return;
+    if (state.actionBusy || state.batch.running || editActionBusy) return;
     const b = state.batch;
     const dirInp = $('#batch-out-dir');
     b.dir = dirInp ? dirInp.value.trim() : '';
@@ -3511,8 +3615,16 @@
     if (openDir) { openDir.hidden = true; openDir.dataset.path = ''; }
     setProgressUi({ running: true, kind: 'export', total: lib.length, done: 0, current: lib[0].name });
     setStatus(`正在批量导出 ${lib.length} 张照片…`, 'busy');
-    startProgressPolling();
     try {
+      // 批量导出前先把当前照片的防抖显影 / 裁剪落盘，否则导出的成片会缺最新参数。
+      if (!(await settlePendingCrop())) {
+        toast('裁剪参数尚未应用完成，请稍候重试', 'warn', 2400);
+        if (prog) prog.classList.add('hidden');
+        setStatus('就绪', 'idle');
+        return;
+      }
+      await flushDevelopNow();
+      startProgressPolling();
       const st = await apiPost('/api/library/export', { format: b.format, bits: b.bits, quality: b.quality, dir: b.dir || null });
       stopProgressPolling(true);
       applyServerState(st, { sync: true });
@@ -3601,8 +3713,11 @@
   }
 
   async function runAutoLevels() {
-    if (!state.file || state.actionBusy) return;
+    if (!state.file || state.actionBusy || state.editBusy || state.cropBusy || state.grayCommitBusy || editActionBusy) return;
+    state.actionBusy = true;
     try {
+      if (!(await settlePendingCrop())) { toast('裁剪参数尚未应用完成，请稍候重试', 'warn', 2400); return; }
+      await flushDevelopNow();
       setStatus('正在计算自动色阶…', 'busy');
       const st = await apiPost('/api/auto-levels', {});
       applyServerState(st, { sync: true });
@@ -3611,12 +3726,19 @@
     } catch (err) {
       toast(err.message || '自动色阶失败', 'error', 4200);
       flashError('自动色阶失败');
+      setStatus('就绪', 'idle');
+    } finally {
+      state.actionBusy = false;
+      syncRequiresFileState();
     }
   }
 
   async function runReset() {
-    if (!state.file || state.actionBusy) return;
+    if (!state.file || state.actionBusy || state.editBusy || state.cropBusy || state.grayCommitBusy || editActionBusy) return;
+    state.actionBusy = true;
     try {
+      if (!(await settlePendingCrop())) { toast('裁剪参数尚未应用完成，请稍候重试', 'warn', 2400); return; }
+      await flushDevelopNow();
       setStatus('正在还原设置…', 'busy');
       const st = await apiPost('/api/reset', {});
       applyServerState(st, { sync: true });
@@ -3625,6 +3747,10 @@
     } catch (err) {
       toast(err.message || '重置失败', 'error', 4200);
       flashError('重置失败');
+      setStatus('就绪', 'idle');
+    } finally {
+      state.actionBusy = false;
+      syncRequiresFileState();
     }
   }
 
@@ -3660,7 +3786,7 @@
   }
 
   async function runExport() {
-    if (!state.file || state.actionBusy) return;
+    if (!state.file || state.actionBusy || state.editBusy || state.cropBusy || state.grayCommitBusy || state.batch.running || editActionBusy) return;
     const o = state.output;
     o.path = ($('#out-path')?.value || '').trim();
     o.quality = parseInt($('#out-quality')?.value, 10) || 98;
@@ -3669,6 +3795,9 @@
     btns.forEach((b) => { if (b) b.disabled = true; });
     setStatus('正在导出成片…', 'busy');
     try {
+      // 导出前先把防抖中的显影与裁剪提交完，保证成片包含用户刚调的最新参数。
+      if (!(await settlePendingCrop())) { toast('裁剪参数尚未应用完成，请稍候重试', 'warn', 2400); return; }
+      await flushDevelopNow();
       const resp = await apiPost('/api/export', { format: o.format, bits: o.bits, quality: o.quality, path: o.path || null });
       const r = resp.result;
       showExportResult(r);
@@ -3678,21 +3807,30 @@
       showExportResult({ error: err.message || String(err) });
       toast(err.message || '导出失败', 'error', 4500);
       flashError('导出失败');
+      setStatus('就绪', 'idle');
     } finally {
       state.actionBusy = false;
-      btns.forEach((b) => { if (b) b.disabled = false; });
+      btns.forEach((b) => { if (b) b.disabled = !state.file; });
       syncRequiresFileState();
     }
   }
 
   async function runSave3f() {
-    if (!state.file || state.actionBusy) return;
+    if (!state.file || state.actionBusy || state.editBusy || state.cropBusy || state.grayCommitBusy || state.batch.running || editActionBusy) return;
+    const isTiff = state.file.kind === 'tiff' || state.file.raw_encoding === 'tiff16';
+    if (isTiff) {
+      syncRequiresFileState();
+      toast('TIFF 是只读来源，不能另存为 3F；请使用导出 TIFF / PNG / JPEG', 'warn', 3400);
+      return;
+    }
     const path = ($('#out-savepath')?.value || '').trim();
     const btns = [$('#btn-save3f'), $('#btn-save3f-panel')];
     state.actionBusy = true;
     btns.forEach((b) => { if (b) b.disabled = true; });
     setStatus('正在另存 3F…', 'busy');
     try {
+      if (!(await settlePendingCrop())) { toast('裁剪参数尚未应用完成，请稍候重试', 'warn', 2400); return; }
+      await flushDevelopNow();
       const st = await apiPost('/api/save3f', { path: path || null });
       applyServerState(st, { sync: true });
       const saveInput = $('#out-savepath');
@@ -3705,9 +3843,11 @@
     } catch (err) {
       toast(err.message || '另存失败', 'error', 4500);
       flashError('另存失败');
+      setStatus('就绪', 'idle');
     } finally {
       state.actionBusy = false;
       btns.forEach((b) => { if (b) b.disabled = !state.file; });
+      syncRequiresFileState();
     }
   }
 
@@ -3748,6 +3888,8 @@
     state.overlayHover = null;
     state.pendingStroke = null;
     if (state.cropFlushTimer) { clearTimeout(state.cropFlushTimer); state.cropFlushTimer = null; }
+    // 离开裁剪 / 拉直 / 透视面板或按 Esc 时，把尚未发送的防抖裁剪参数立即提交，不能丢。
+    if (state.cropPending) flushCropApply();
     document.body.classList.toggle('tool-heal', t === 'heal');
     document.body.classList.toggle('tool-clone', t === 'clone');
     document.body.classList.toggle('tool-crop', t === 'crop');
@@ -3953,10 +4095,12 @@
   }
 
   async function createVirtualCopy(id) {
-    if (!id || state.actionBusy || state.editBusy) return;
+    if (!id || state.actionBusy || state.editBusy || state.cropBusy || state.grayCommitBusy || editActionBusy) return;
     closeContextMenu();
     state.actionBusy = true;
     try {
+      if (!(await settlePendingCrop())) { toast('裁剪参数尚未应用完成，请稍候重试', 'warn', 2400); return; }
+      await flushDevelopNow();
       const st = await apiPost('/api/library/virtual-copy', { id });
       applyServerState(st, { sync: true, keepStatus: true });
       if (st.toast) toast(st.toast, 'ok', 3200);
@@ -3977,20 +4121,34 @@
   }
 
   async function runEditAction(fn, errLabel, opts = {}) {
-    if (state.editBusy || state.actionBusy) return null;
-    state.editBusy = true;
-    renderEditPanels();
+    if (state.editBusy || state.actionBusy || editActionBusy) return null;
+    editActionBusy = true;
     try {
-      const st = await fn();
-      await applyActionState(st, opts);
-      return st;
-    } catch (err) {
-      toast(err.message || errLabel, 'error', 4400);
-      flashError(errLabel);
-      return null;
-    } finally {
-      state.editBusy = false;
+      // 编辑类动作（历史、快照、同卷、修复、特效）会读写当前设置，先结算防抖中的显影与裁剪。
+      if (state.cropPending || state.cropResetPending || state.cropBusy) {
+        if (!(await settlePendingCrop())) {
+          toast('裁剪参数尚未应用完成，请稍候重试', 'warn', 2400);
+          return null;
+        }
+      }
+      await flushDevelopNow();
+      if (state.editBusy || state.actionBusy) return null;
+      state.editBusy = true;
       renderEditPanels();
+      try {
+        const st = await fn();
+        await applyActionState(st, opts);
+        return st;
+      } catch (err) {
+        toast(err.message || errLabel, 'error', 4400);
+        flashError(errLabel);
+        return null;
+      } finally {
+        state.editBusy = false;
+        renderEditPanels();
+      }
+    } finally {
+      editActionBusy = false;
     }
   }
 
@@ -4054,8 +4212,14 @@
     await runEditAction(() => apiPost('/api/rolls/delete', { id }), '删除同卷参数失败', { toast: false });
   }
 
+  function cancelPendingCropReset() {
+    state.cropResetPending = false;
+    if (state.cropResetRetryTimer) { clearTimeout(state.cropResetRetryTimer); state.cropResetRetryTimer = null; }
+  }
+
   function scheduleCropApply(updates, delay = 260) {
     if (!state.file) return;
+    cancelPendingCropReset();
     state.cropPending = Object.assign({}, state.cropPending || {}, updates || {});
     if (state.cropFlushTimer) clearTimeout(state.cropFlushTimer);
     state.cropFlushTimer = setTimeout(() => { state.cropFlushTimer = null; flushCropApply(); }, delay);
@@ -4063,16 +4227,44 @@
 
   function applyCropNow(updates) {
     if (!state.file) return;
+    cancelPendingCropReset();
     state.cropPending = Object.assign({}, state.cropPending || {}, updates || {});
     if (state.cropFlushTimer) { clearTimeout(state.cropFlushTimer); state.cropFlushTimer = null; }
     flushCropApply();
   }
 
-  async function flushCropApply() {
-    if (!state.file || !state.cropPending) return;
-    if (state.cropBusy) {
-      if (!state.cropFlushTimer) state.cropFlushTimer = setTimeout(() => { state.cropFlushTimer = null; flushCropApply(); }, 90);
-      return;
+  async function flushCropApply(allowRetry = true) {
+    if (!state.file) return true;
+    if (state.cropBusy || state.editBusy) {
+      if (allowRetry && !state.cropFlushTimer && (state.cropPending || state.cropResetPending)) {
+        state.cropFlushTimer = setTimeout(() => { state.cropFlushTimer = null; flushCropApply(); }, 90);
+      }
+      return false;
+    }
+    if (!state.cropPending) {
+      if (!state.cropResetPending) return true;
+      state.cropResetPending = false;
+      state.editBusy = true;
+      renderCropPanel();
+      drawEditOverlay();
+      try {
+        const st = await apiPost('/api/crop/reset', {});
+        await applyActionState(st, { toast: false, keepStatus: true });
+        return true;
+      } catch (err) {
+        toast(err.message || '重置裁剪失败', 'error', 4400);
+        flashError('重置裁剪失败');
+        return false;
+      } finally {
+        state.editBusy = false;
+        renderCropPanel();
+        drawEditOverlay();
+        if (state.cropPending && !state.cropFlushTimer) {
+          state.cropFlushTimer = setTimeout(() => { state.cropFlushTimer = null; flushCropApply(); }, 70);
+        } else if (state.cropResetPending && !state.cropPending) {
+          setTimeout(() => { flushCropApply(); }, 30);
+        }
+      }
     }
     const body = state.cropPending;
     state.cropPending = null;
@@ -4080,10 +4272,12 @@
     state.editBusy = true;
     renderCropPanel();
     drawEditOverlay();
+    let ok = true;
     try {
       const st = await apiPost('/api/crop/apply', body);
       await applyActionState(st, { toast: false, keepStatus: true });
     } catch (err) {
+      ok = false;
       toast(err.message || '裁剪 / 拉直 / 透视失败', 'error', 4400);
       flashError('裁剪失败');
     } finally {
@@ -4093,19 +4287,54 @@
       drawEditOverlay();
       if (state.cropPending && !state.cropFlushTimer) {
         state.cropFlushTimer = setTimeout(() => { state.cropFlushTimer = null; flushCropApply(); }, 70);
-      } else if (state.cropResetPending) {
-        state.cropResetPending = false;
-        setTimeout(cropReset, 30);
+      } else if (state.cropResetPending && !state.cropPending) {
+        setTimeout(() => { flushCropApply(); }, 30);
       }
     }
+    return ok;
+  }
+
+  async function settlePendingCrop() {
+    // 立即结算防抖中的裁剪与重置；裁剪请求在途时等待其完成，避免旧参数落到下一张照片。
+    if (state.cropFlushTimer) { clearTimeout(state.cropFlushTimer); state.cropFlushTimer = null; }
+    const deadline = performance.now() + 8000;
+    while (performance.now() < deadline) {
+      if (!state.cropPending && !state.cropResetPending && !state.cropBusy) return true;
+      if (state.cropBusy || state.editBusy) {
+        await new Promise((resolve) => setTimeout(resolve, 35));
+        continue;
+      }
+      const ok = await flushCropApply(false);
+      if (!ok) {
+        state.cropPending = null;
+        return false;
+      }
+    }
+    return !state.cropPending && !state.cropResetPending && !state.cropBusy;
   }
 
   async function cropReset() {
     if (!state.file) return;
     if (state.cropFlushTimer) { clearTimeout(state.cropFlushTimer); state.cropFlushTimer = null; }
+    cancelPendingCropReset();
     state.cropPending = null;
-    if (state.editBusy || state.cropBusy) { state.cropResetPending = true; return; }
-    await runEditAction(() => apiPost('/api/crop/reset', {}), '重置裁剪失败', { toast: false });
+    if (state.cropBusy || state.editBusy || editActionBusy) {
+      state.cropResetPending = true;
+      let tries = 0;
+      const retry = () => {
+        state.cropResetRetryTimer = null;
+        if (!state.cropResetPending || !state.file) return;
+        if (state.cropBusy || state.editBusy || editActionBusy) {
+          if (++tries < 100) state.cropResetRetryTimer = setTimeout(retry, 80);
+          else cancelPendingCropReset();
+          return;
+        }
+        flushCropApply();
+      };
+      state.cropResetRetryTimer = setTimeout(retry, 80);
+      return;
+    }
+    await flushCropApply();
   }
 
   async function repairToggle(enabled) {
@@ -4243,11 +4472,13 @@
     if (ev && ev.type === 'pointercancel') { drawEditOverlay(); return; }
     const stroke = d.stroke;
     state.pendingStroke = stroke;
-    state.editBusy = true;
     renderRepairPanel();
     drawEditOverlay();
     setStatus(stroke.mode === 'clone' ? '仿制图章处理中…' : '修复画笔处理中…', 'busy');
     try {
+      if (!(await settlePendingCrop())) { toast('裁剪参数尚未应用完成，请稍候重试', 'warn', 2400); return; }
+      await flushDevelopNow();
+      state.editBusy = true;
       const st = await apiPost('/api/retouch/add', { stroke });
       await applyActionState(st, { toast: false, keepStatus: true });
     } catch (err) {
@@ -4789,6 +5020,9 @@
     if (state.scan.running) return;
     const frame = scanFrame();
     if (!frame) { toast('没有可用画幅', 'warn'); return; }
+    // 扫描完成会载入新照片为 active；先结算当前照片的防抖参数，避免发到错误条目上。
+    if (!(await settlePendingCrop())) { toast('裁剪参数尚未应用完成，请稍候重试', 'warn', 2400); return; }
+    await flushDevelopNow();
     cancelScanPlayback();
     const log = $('#scan-log');
     log.innerHTML = '';
@@ -4932,10 +5166,10 @@
       } else if (level === 'highlight') {
         const v14 = Math.min(v * 64, 16383);
         if (ch === 0) {
-          const vv = Math.max(v14, Math.max(...s.slice(1)) + 64);
+          const vv = Math.min(16383, Math.max(v14, Math.max(...s.slice(1)) + 64));
           c.Highlight = [vv, vv, vv, vv];
         } else {
-          h[ch] = Math.max(v14, s[ch] + 64);
+          h[ch] = Math.min(16383, Math.max(v14, s[ch] + 64));
           c.Highlight = h;
         }
       }

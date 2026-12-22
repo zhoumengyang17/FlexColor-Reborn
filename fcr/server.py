@@ -9,6 +9,7 @@ import copy
 import hashlib
 import io
 import json
+import math
 import mimetypes
 import os
 import platform
@@ -75,6 +76,29 @@ class ApiError(Exception):
         self.message = message
         self.status = int(status)
         self.detail = detail
+
+
+def _arg_float(value: Any, name: str, default: float) -> float:
+    """把 JSON 请求中的数值参数转换为有限 float，非法输入返回 400 而不是 500。"""
+    if value is None or value == "":
+        return float(default)
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        raise ApiError(f"参数 {name} 必须是数字", 400)
+    if not math.isfinite(out):
+        raise ApiError(f"参数 {name} 必须是有限数字", 400)
+    return out
+
+
+def _arg_int(value: Any, name: str, default: int) -> int:
+    """把 JSON 请求中的整数参数转换，非法输入返回 400 而不是 500。"""
+    if value is None or value == "":
+        return int(default)
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        raise ApiError(f"参数 {name} 必须是整数", 400)
 
 
 def _json_default(obj: Any) -> Any:
@@ -652,7 +676,11 @@ class AppState:
         sl = entry.get("settings_list")
         if not isinstance(sl, dict):
             return
-        hist, _idx = self._ensure_entry_history(entry)
+        hist, idx = self._ensure_entry_history(entry)
+        # 与交互路径一致：若该条目曾撤销到较早步骤，先丢弃其后的重做分支，
+        # 否则新写入的状态会排在旧重做步骤之后，导致撤销跳回陈旧状态。
+        if idx < len(hist) - 1:
+            hist = hist[:idx + 1]
         hist.append({"label": label, "time": time.strftime("%H:%M:%S"),
                      "ts": time.time(), "settings": copy.deepcopy(sl)})
         if len(hist) > 30:
@@ -1142,7 +1170,10 @@ class AppState:
         restore = self._find_entry(original_id) or (self.library[0] if self.library else None)
         if restore is not None and Path(restore["path"]).is_file():
             try:
-                self.open_path(restore["path"], settings_override=restore.get("settings_list"))
+                # 必须带 library_id 恢复：当前条目可能是虚拟副本，否则 open_path 会按路径
+                # 落到根条目并把副本设置覆盖进根条目，同时丢失副本选中状态。
+                self.open_path(restore["path"], settings_override=restore.get("settings_list"),
+                               library_id=restore["id"])
             except Exception:  # noqa: BLE001
                 traceback.print_exc()
         elapsed = round((time.time() - t0) * 1000.0, 1)
@@ -1252,7 +1283,8 @@ class AppState:
         restore = self._find_entry(original_id) or (self.library[0] if self.library else None)
         if restore is not None and Path(restore["path"]).is_file():
             try:
-                self.open_path(restore["path"], settings_override=restore.get("settings_list"))
+                self.open_path(restore["path"], settings_override=restore.get("settings_list"),
+                               library_id=restore["id"])
             except Exception:  # noqa: BLE001
                 traceback.print_exc()
         elapsed = round((time.time() - t0) * 1000.0, 1)
@@ -1260,7 +1292,8 @@ class AppState:
                        ok=ok_count, failed=fail_count, started_at=t0, finished_at=time.time(),
                        message="批量导出完成")
         summary = {"kind": "export", "total": total, "succeeded": ok_count, "failed": fail_count,
-                   "results": results, "format": fmt, "bits": bits, "quality": quality,
+                   "results": results, "format": fmt, "bits": 8 if fmt == "jpg" else bits,
+                   "quality": quality,
                    "out_dir": str(dest), "elapsed_ms": elapsed}
         self.last_export = summary if ok_count else self.last_export
         st = self.state()
@@ -2838,8 +2871,8 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/preset":
             self._json(st.apply_preset(str(body.get("id", ""))))
         elif path == "/api/auto-levels":
-            self._json(st.auto_levels(float(body.get("low_pct", 0.5)),
-                                      float(body.get("high_pct", 99.5))))
+            self._json(st.auto_levels(_arg_float(body.get("low_pct"), "low_pct", 0.5),
+                                      _arg_float(body.get("high_pct"), "high_pct", 99.5)))
         elif path == "/api/density/enable":
             self._json(st.density_enable(bool(body.get("enabled", True))))
         elif path == "/api/density/auto":
@@ -2848,7 +2881,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(st.density_reset())
         elif path == "/api/density/sample":
             self._json(st.density_sample(str(body.get("kind", "base")),
-                                         float(body.get("x", 0.5)), float(body.get("y", 0.5)),
+                                         _arg_float(body.get("x"), "x", 0.5),
+                                         _arg_float(body.get("y"), "y", 0.5),
                                          live=bool(body.get("live", False))))
         elif path == "/api/density/gray/clear":
             self._json(st.density_clear_gray())
@@ -2900,8 +2934,9 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/export":
             with self.state.lock:
                 res = st.export_image(fmt=str(body.get("format", "tif")),
-                                      bits=int(body.get("bits", 8) or 8),
-                                      quality=int(body.get("quality", 98) if body.get("quality") is not None else 98),
+                                      bits=_arg_int(body.get("bits") or 8, "bits", 8),
+                                      quality=_arg_int(body.get("quality") if body.get("quality") is not None else 98,
+                                                       "quality", 98),
                                       path=body.get("path"),
                                       overwrite=bool(body.get("overwrite", False)))
             self._json({"ok": True, "result": res})
@@ -2921,7 +2956,8 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/library/clear":
             self._json(st.clear_library())
         elif path == "/api/library/move":
-            self._json(st.move_library_item(str(body.get("id", "")), int(body.get("direction", 0) or 0)))
+            self._json(st.move_library_item(str(body.get("id", "")),
+                                            _arg_int(body.get("direction") or 0, "direction", 0)))
         elif path == "/api/library/mark":
             self._json(st.mark_library_item(
                 str(body.get("id", "")),
@@ -2932,7 +2968,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(st.batch_auto(body.get("ids")))
         elif path == "/api/library/export":
             self._json(st.batch_export(fmt=str(body.get("format", "jpg")),
-                                       bits=int(body.get("bits", 8) or 8),
+                                       bits=_arg_int(body.get("bits") or 8, "bits", 8),
                                        quality=body.get("quality", 98),
                                        out_dir=body.get("dir") or body.get("out_dir"),
                                        ids=body.get("ids")))

@@ -1,4 +1,4 @@
-"""4.8.9.1.11 新特效后端与 HTTP API 测试：HSL / 黑白 / 镜头 / 颗粒 / 暗角 / 除尘 / 自动裁边 / 同卷特效。"""
+"""4.8.9.1.12 新特效后端与 HTTP API 测试：HSL / 黑白 / 镜头 / 颗粒 / 暗角 / 除尘 / 自动裁边 / 同卷特效。"""
 from __future__ import annotations
 
 import json

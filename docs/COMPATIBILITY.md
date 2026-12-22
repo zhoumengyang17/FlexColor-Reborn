@@ -110,7 +110,7 @@
 | 图库与批量任务 | ✅ | 图库条目 id=`sha1(normcase resolved path)[:12]`；文件夹递归导入上限 5000；移除/清空只改索引不删源文件；批量导出重名自动加 `_2`、`_3` 不覆盖；批量任务串行执行，期间可经无锁 `/api/progress` 查询进度 |
 | 并发 | ✅ | `ThreadingHTTPServer` + `RLock`，操作串行；没有多用户/多会话隔离 |
 | 超大 3F（>1 亿像素）的内存占用 | ⚠️ | 交互打开只取轻量预览（IFD2 / IFD0 抽样），不载入整幅 raw；导出/另存 3F 时才懒加载整幅 raw 并缓存（uint16，2 字节/样本），1.2 亿像素约 0.7 GB，全分辨率显影/导出可能另占数 GB 内存 |
-| Windows / macOS / Linux | ✅ | 模拟器、3F、显影、Web、CLI 全平台；macOS 提供 arm64 / x64 原生 `.app` / `.dmg` / `.zip` 安装包（macOS 4.8.13.10 由 `Build macOS` 构建并随 Release 发布，最低 macOS 11.0；Windows 4.8.9.1.11 随 Release 发布）：`fcr/desktop.py` 使用 `~/Library/Application Support/FlexColor Reborn` 与 POSIX 文件锁，`fcr/dialogs.py` 用 `osascript` 原生多选文件/文件夹，系统主题读取 `defaults read -g AppleInterfaceStyle`，快捷键 ⌘O/⌘S/⌘E；ad-hoc 签名，首次打开需右键打开或移除 quarantine；`win_scsi.py` 实机 SCSI 传输仅 Windows |
+| Windows / macOS / Linux | ✅ | 模拟器、3F、显影、Web、CLI 全平台；macOS 提供 arm64 / x64 原生 `.app` / `.dmg` / `.zip` 安装包（macOS 4.8.13.11 由 `Build macOS` 构建并随 Release 发布，最低 macOS 11.0；Windows 4.8.9.1.12 随 Release 发布）：`fcr/desktop.py` 使用 `~/Library/Application Support/FlexColor Reborn` 与 POSIX 文件锁，`fcr/dialogs.py` 用 `osascript` 原生多选文件/文件夹，系统主题读取 `defaults read -g AppleInterfaceStyle`，快捷键 ⌘O/⌘S/⌘E；ad-hoc 签名，首次打开需右键打开或移除 quarantine；`win_scsi.py` 实机 SCSI 传输仅 Windows |
 | 在 Windows 上以中文路径工作 | ✅ | 全链路 `pathlib` + UTF-8；实测中文与含空格路径正常 |
 
 ## 5. 已实测环境与结果
@@ -122,17 +122,14 @@
 - **CLI 冒烟**：`info`、`develop`（16-bit TIFF、JPEG、PNG）、`make3f`、`scan --simulate chart`、`firmware --plan`、`doctor` 全部通过。
 - **内置示例**：`examples/demo_848.fff` 为 2244×1683 · 950 dpi · 6×4.5 · take 3 · 24.97 MB（26,183,813 B），由 `assets/demo_scene.jpg` 模拟扫描生成。
 
-### 5.3 macOS 4.8.13.10 / Windows 4.8.9.1.11 验证（当前）
+### 5.3 macOS 4.8.13.11 / Windows 4.8.9.1.12 验证（当前）
 
-- **平台版本号**：`version_for_platform("win32") == "4.8.9.1.11"`、`version_for_platform("darwin") == "4.8.13.10"`；`fcr.__version__`、界面页脚 / 关于框、CLI、API、Windows PE 资源与安装包一致。
-- **HSL / 目标调整 / 自动裁边**：8 色段 HSL + 总控带饱和度门限（中性灰不被色段误调）；画布十字目标调整可拖改 HSL 色段或新增 / 移动曲线点，`Esc` 退出；`/api/crop/auto` 自动检测并裁掉黑 / 白边，干净画面不误裁（初版 2 px 误裁已修）。
-- **镜头与胶片特效 / 智能除尘**：畸变、横向色差、黑白胶片滤镜、Structure / Glow、颗粒、暗角；智能除尘拆分亮 / 暗斑（修复高通光晕与暗斑连通），灵敏度 0–100 可调，支持一键清除；修正灰度二维输入经过镜头模块维度坍缩；全部写入非破坏 `effects` 并可跨同卷继承（不继承逐张除尘点）。
-- **缩小体验**：`−` 可缩到适应窗口以下并保持居中；缩放条可设 40%–150%；滚轮以指针为锚点缩小；实测 100→83→69→58%（fit 64%）、40% / 150%、滚轮 40→37%。
-- **真实浏览器 UI**：`tools/ui_feat6_check.py` 新功能检查 **32 / 32 通过**；`tools/ui_smoke.py` 缩小的 3 次循环改为 4 次后 **86 / 86 通过**；8 语言（含 RTL）新面板无漏译、无 JS 异常；`node --check` 通过。
-- **后端测试**：`tests/test_effects_v489111.py` 15 项全过；全量 `pytest tests` → **136 passed, 2 skipped, 18 subtests passed**。
-- **多语言**：`i18n-data.js` 重建为 7 个目标语言 × 1327 条 strings + 13 blocks；`new_overrides_v489111.py` 人工校订 118 条；英文无残留 CJK，阿拉伯语自动 RTL。
-- **Windows 本地产物（4.8.9.1.11）**：重新构建 `FlexColor_Reborn_Setup_v4.8.9.1.11.exe`（52,465,664 B，SHA-256 `f91201b060232c8915bb427c645bc1cdf4fdd0ead0c9a74447a10dc9dd68ba37`）、`FlexColor_Reborn_Portable_v4.8.9.1.11.exe`（52,284,095 B，SHA-256 `bec3b6cb8dacb21f7a3065825a7645f8956182cd68eb6ba70dd469c60906c4c8`）、`FlexColor_Reborn_Portable_v4.8.9.1.11.zip`（52,225,701 B，SHA-256 `23cb22414f39d74a3c689b1519cc570eb5759ff18a0f15c24074c8d781892f39`，125 条目）。静默安装版、单文件便携版、文件夹便携版 E2E 全部通过（版本、新 HSL / FX / 自动裁边 / 除尘接口、裁剪 / 透视、修复、史册 / 快照、同卷参数、虚拟副本、Export As 预览与批量估算、真实单张 / 批量导出、原始预览、静默卸载清理）；PE 版本资源与 `/api/state` 均为 `4.8.9.1.11`。
-- **macOS（4.8.13.10）**：已推送 `v4.8.13.10` tag 并触发 `Build macOS`，arm64 / x64 双架构产物构建与冒烟后上传同一 Release；`fcr/__init__.py`、`tools/build_macos.py`、`tools/macos_smoke.py` 与文档版本号同步。
+- **平台版本号**：`version_for_platform("win32") == "4.8.9.1.12"`、`version_for_platform("darwin") == "4.8.13.11"`；`fcr.__version__`、界面页脚 / 关于框、CLI、API、Windows PE 资源与安装包一致。
+- **Bug 修复回归**：灰度图 + 非中性胶片特效维度契约、虚拟副本批量恢复 `library_id`、非当前历史追加截断 redo、显影 / 裁剪防抖在切换 / 导入 / 批量 / 导出 / 历史操作前结算、显影请求序号中止旧响应、密度操作串行队列、非法数值参数返回 400、批量导出 JPEG bits 汇总为 8、TIFF 禁止另存 3F、14-bit Highlight 越界。
+- **测试**：`pytest tests -q` → **143 passed, 2 skipped, 26 subtests passed**；新增 `tests/test_bugfix_v481310.py`（7 tests + 8 subtests）；`tools/ui_smoke.py` → **86 / 86 通过**，无未捕获 JS 异常；`node --check fcr/web/app.js`、`python -m compileall -q fcr tests` 通过。
+- **8 语言与经典界面**：本版本未改动界面结构与语言包；保留原版 FlexColor / Windows 7 老电脑外观、浅色 / 深色 / 自适应主题和 8 种界面语言。
+- **Windows 本地产物（4.8.9.1.12）**：由 tag 对应提交重新构建安装包、单文件便携版、文件夹便携版与源码包；校验值见 Release `v4.8.13.11` 的 `SHA256SUMS.txt`，不沿用上一版本数值。
+- **macOS（4.8.13.11）**：`Build macOS` 在 arm64 / x64 双架构完成单测、构建、ad-hoc 签名、无头冒烟与 Info.plist 版本校验后上传同一 Release；分架构校验值见 `SHA256SUMS_macOS_arm64.txt` / `SHA256SUMS_macOS_x64.txt`。
 
 ### 5.2 macOS 4.8.13.9 / Windows 4.8.9.1.10 验证（历史）
 

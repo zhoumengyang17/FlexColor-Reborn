@@ -184,6 +184,8 @@ def is_neutral(fx: Any) -> bool:
 
 def _to_float01(arr: np.ndarray) -> tuple[np.ndarray, int, bool]:
     a = np.asarray(arr)
+    if a.ndim == 3 and a.shape[2] == 1:
+        a = a[..., 0]
     gray = a.ndim == 2
     if a.dtype == np.uint8:
         maxv = 255
@@ -202,7 +204,9 @@ def _to_float01(arr: np.ndarray) -> tuple[np.ndarray, int, bool]:
 def _from_float01(rgb: np.ndarray, maxv: int, gray: bool) -> np.ndarray:
     rgb = np.clip(rgb, 0.0, 1.0)
     if gray:
-        rgb = (0.299 * rgb[..., 0] + 0.587 * rgb[..., 1] + 0.114 * rgb[..., 2])[..., None]
+        # 契约：灰度输入/输出统一为 H×W 二维数组，不能保留单通道尾维，
+        # 否则后续直方图、JPEG 编码与 TIFF/PNG 写出都会把 (H,W,1) 误判为 RGB。
+        rgb = 0.299 * rgb[..., 0] + 0.587 * rgb[..., 1] + 0.114 * rgb[..., 2]
     out = np.rint(rgb * float(maxv))
     if maxv <= 255:
         return out.astype(np.uint8)
@@ -434,7 +438,7 @@ def apply_lens(arr: np.ndarray, lens: dict[str, Any]) -> np.ndarray:
                 scx, scy = sx, sy
             out[y0:y1, :, c] = _sample_plane(rgb[..., c], scx, scy)
     res = _from_float01(out, maxv, gray)
-    return res[..., 0] if gray else res
+    return res
 
 
 # ---------------------------------------------------------------------------

@@ -52,7 +52,7 @@ def run(cmd: list[str], *, cwd: Path = ROOT, timeout: int = 600) -> None:
 def sync_csharp_versions() -> None:
     """把 Setup.cs / Uninstall.cs 中的显示版本与文件版本同步为当前 __version__。
 
-    这两份 C# 源文件使用整段版本字面量（例如 4.8.9.1.11），历史上曾因手工漏改
+    这两份 C# 源文件使用整段版本字面量（例如 4.8.9.1.12），历史上曾因手工漏改
     导致安装包 PE 版本落后一位；构建前统一注入，AssemblyVersion 保持四段不变。
     """
     inst = ROOT / "tools" / "installer"

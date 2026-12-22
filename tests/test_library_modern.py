@@ -106,11 +106,11 @@ class ModernLibraryHttpTests(unittest.TestCase):
     def test_01_initial_state_static_contract_and_version(self):
         status, st = get_json(self.base + "/api/state")
         self.assertEqual(status, 200)
-        expected_version = "4.8.13.10" if sys.platform == "darwin" else "4.8.9.1.11"
+        expected_version = "4.8.13.11" if sys.platform == "darwin" else "4.8.9.1.12"
         self.assertEqual(__version__, expected_version)
         self.assertEqual(st["app"]["version"], expected_version)
-        self.assertEqual(version_for_platform("darwin"), "4.8.13.10")
-        self.assertEqual(version_for_platform("win32"), "4.8.9.1.11")
+        self.assertEqual(version_for_platform("darwin"), "4.8.13.11")
+        self.assertEqual(version_for_platform("win32"), "4.8.9.1.12")
         self.assertEqual(st["library_count"], 1)
         self.assertEqual(st["active_id"], st["library"][0]["id"])
         self.assertTrue(st["library"][0]["active"])

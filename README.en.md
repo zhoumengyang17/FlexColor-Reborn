@@ -7,7 +7,7 @@
 
 [简体中文](README.md) | **English**
 
-**A clean-room reimplementation of FlexColor 4.8.x** (Windows 4.8.9.1.11 / macOS 4.8.13.10) — a 3F (`.fff`) rendering
+**A clean-room reimplementation of FlexColor 4.8.x** (Windows 4.8.9.1.12 / macOS 4.8.13.11) — a 3F (`.fff`) rendering
 workbench, 14-bit image pipeline, Cineon density-domain orange-mask removal for
 3F / 16-bit linear TIFF, and a Flextight 848 scanner simulator.
 
@@ -20,24 +20,21 @@ are included, linked, or redistributed.**
 
 > **Platform-specific versioning:** the local application (UI / CLI / API),
 > Windows build, macOS build, docs and Release assets follow each platform's
-> Hasselblad FlexColor base plus one appended segment: **Windows `4.8.9.1.11`**
-> (FlexColor 4.8.9.1 + one segment) and **macOS `4.8.13.10`** (FlexColor 4.8.13 +
-> one segment). The GitHub Release tag is **`v4.8.13.10`** and carries both
-> platform builds. Historical Releases `v4.8.9.1.1`, `v4.8.9.1.2`,
-> `v4.8.9.1.3`, `v4.8.13.1`, `v4.8.13.2`, `v4.8.13.3`,
-> `v4.8.13.4`, `v4.8.13.5`, `v4.8.13.6`, `v4.8.13.7`, `v4.8.13.8` and
-> `v4.8.13.9` remain unchanged.
+> Hasselblad FlexColor base plus one appended segment: **Windows `4.8.9.1.12`**
+> (FlexColor 4.8.9.1 + one segment) and **macOS `4.8.13.11`** (FlexColor 4.8.13 +
+> one segment). The GitHub Release tag is **`v4.8.13.11`** and carries both
+> platform builds. The Releases page keeps only three entries: the current `v4.8.13.11`, plus archived milestone record pages for `v1.0.0` and `v1.2.0`.
 
 ![FlexColor Reborn workbench](assets/screenshots/01_workbench.png)
 
-## Downloads (Windows 4.8.9.1.11 / macOS 4.8.13.10)
+## Downloads (Windows 4.8.9.1.12 / macOS 4.8.13.11)
 
-> All packages below are published on [Release v4.8.13.10](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/tag/v4.8.13.10); `/releases/latest/download/...` links always resolve to the current stable release.
+> All packages below are published on [Release v4.8.13.11](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/tag/v4.8.13.11); `/releases/latest/download/...` links always resolve to the current stable release.
 
-- **Windows x64**: `FlexColor_Reborn_Setup_v4.8.9.1.11.exe` (installer, bundled Python runtime), `FlexColor_Reborn_Portable_v4.8.9.1.11.exe` / `.zip`.
-- **macOS Apple Silicon**: `FlexColor_Reborn_v4.8.13.10_macOS_arm64.dmg` / `.zip`.
-- **macOS Intel**: `FlexColor_Reborn_v4.8.13.10_macOS_x64.dmg` / `.zip`.
-- **Source**: `FlexColor-Reborn-v4.8.13.10-Source.zip`; all SHA-256 checksums are in `SHA256SUMS.txt` on the Release page.
+- **Windows x64**: `FlexColor_Reborn_Setup_v4.8.9.1.12.exe` (installer, bundled Python runtime), `FlexColor_Reborn_Portable_v4.8.9.1.12.exe` / `.zip`.
+- **macOS Apple Silicon**: `FlexColor_Reborn_v4.8.13.11_macOS_arm64.dmg` / `.zip`.
+- **macOS Intel**: `FlexColor_Reborn_v4.8.13.11_macOS_x64.dmg` / `.zip`.
+- **Source**: `FlexColor-Reborn-v4.8.13.11-Source.zip`; all SHA-256 checksums are in `SHA256SUMS.txt` on the Release page.
 
 The macOS build is the same clean-room workbench with the same classic Hasselblad FlexColor / Windows 7 look and full feature set (3F/TIFF import, 14-bit pipeline, Cineon orange-mask removal, gray-point picker, HSL colour mixer, on-canvas target adjustments, auto border crop, lens/film effects, smart dust removal, repair/crop/history, developed-vs-original comparison, Camera Raw–style context menus, PixCake-style filmstrip cards, light/dark/auto theme, 8-language UI, library marks and batch export, Flextight 848 simulator). It ships as a native `.app` with Apple Silicon (arm64) and Intel (x64) builds, uses `~/Library/Application Support/FlexColor Reborn` for data, `osascript` native file/folder pickers, POSIX single-instance locking, `defaults read -g AppleInterfaceStyle` for the auto theme, and ⌘O / ⌘S / ⌘E shortcuts. The app is ad-hoc signed (no Developer ID): on first launch right-click → Open, or run `xattr -dr com.apple.quarantine "/Applications/FlexColor Reborn.app"`. Real Flextight 848 SCSI hardware transfer remains Windows-only. Build with `python tools/build_macos.py --arch arm64|x64` on macOS (see `.github/workflows/build-macos.yml`).
 
@@ -103,7 +100,7 @@ core workflow from scratch:
   the pointer, hold Space + drag (or middle-button drag) to pan, and double-click toggles
   Fit / 100%. Esc cancels an active marquee. All gesture handlers yield to gray-point
   picking/dragging, the split handle, compare-bar buttons and context menus.
-- **HSL mixer, target adjustments, auto crop, lens & film effects, smart dust removal (v4.8.9.1.11 / v4.8.13.10)**:
+- **HSL mixer, target adjustments, auto crop, lens & film effects, smart dust removal (v4.8.9.1.12 / v4.8.13.11)**:
   - **HSL colour mixer**: a new HSL tab with 8 bands (red / orange / yellow / green /
     aqua / blue / purple / magenta) plus master hue, saturation and luminance, with
     a saturation gate so neutral grays are not polluted by band edits.
@@ -219,19 +216,19 @@ core workflow from scratch:
 | --- | --- |
 | ![Export As preview](assets/screenshots/32_export_as_preview.png) | ![Batch estimate](assets/screenshots/33_batch_estimate.png) |
 
-| HSL mixer (4.8.9.1.11) | Lens / film effects (4.8.9.1.11) |
+| HSL mixer (4.8.9.1.12) | Lens / film effects (4.8.9.1.12) |
 | --- | --- |
 | ![HSL mixer](assets/screenshots/35_hsl_panel.png) | ![FX panel](assets/screenshots/39_fx_panel.png) |
 
-| Target adjustment (4.8.9.1.11) | Smart dust removal (4.8.9.1.11) |
+| Target adjustment (4.8.9.1.12) | Smart dust removal (4.8.9.1.12) |
 | --- | --- |
 | ![HSL target adjustment](assets/screenshots/36_hsl_target_drag.png) | ![Dust detection](assets/screenshots/40_dust_detected.png) |
 
-| Before / after comparison (v4.8.9.1.11) | Camera Raw–style context menu (v4.8.9.1.11) |
+| Before / after comparison (v4.8.9.1.12) | Camera Raw–style context menu (v4.8.9.1.12) |
 | --- | --- |
 | ![Compare original](assets/screenshots/17_compare_original.png) | ![Canvas context menu](assets/screenshots/17_context_menu_canvas.png) |
 
-| PixCake-style filmstrip cards (v4.8.9.1.11) | Windows installer |
+| PixCake-style filmstrip cards (v4.8.9.1.12) | Windows installer |
 | --- | --- |
 | ![Filmstrip marks](assets/screenshots/17_filmstrip_marks.png) | ![Installer](assets/screenshots/10_installer_welcome.png) |
 
@@ -239,24 +236,24 @@ core workflow from scratch:
 | --- |
 | ![Import dialog](assets/screenshots/15_open_dialog.png) |
 
-`assets/screenshots/` now holds **52 PNGs**: 49 current `4.8.9.1.11` UI/feature/i18n screenshots plus 3 Windows installer / finish / uninstaller screenshots. More screenshots are available in [`assets/screenshots/`](assets/screenshots/).
+`assets/screenshots/` now holds **52 PNGs**: 49 current `4.8.9.1.12` UI/feature/i18n screenshots plus 3 Windows installer / finish / uninstaller screenshots. More screenshots are available in [`assets/screenshots/`](assets/screenshots/).
 
 ## Download and install (Windows and macOS)
 
 Get the latest files from [GitHub Releases](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest)
-(release **v4.8.13.10**: Windows build **4.8.9.1.11**, macOS build **4.8.13.10**). No Python installation is
+(release **v4.8.13.11**: Windows build **4.8.9.1.12**, macOS build **4.8.13.11**). No Python installation is
 required.
 
 | Asset | Platform |
 | --- | --- |
-| [`FlexColor_Reborn_Setup_v4.8.9.1.11.exe`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_Setup_v4.8.9.1.11.exe) | Windows x64 installer |
-| [`FlexColor_Reborn_Portable_v4.8.9.1.11.exe`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_Portable_v4.8.9.1.11.exe) | Windows x64 single-file portable |
-| [`FlexColor_Reborn_Portable_v4.8.9.1.11.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_Portable_v4.8.9.1.11.zip) | Windows x64 folder portable |
-| [`FlexColor_Reborn_v4.8.13.10_macOS_arm64.dmg`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v4.8.13.10_macOS_arm64.dmg) | macOS Apple Silicon |
-| [`FlexColor_Reborn_v4.8.13.10_macOS_arm64.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v4.8.13.10_macOS_arm64.zip) | macOS Apple Silicon |
-| [`FlexColor_Reborn_v4.8.13.10_macOS_x64.dmg`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v4.8.13.10_macOS_x64.dmg) | macOS Intel |
-| [`FlexColor_Reborn_v4.8.13.10_macOS_x64.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v4.8.13.10_macOS_x64.zip) | macOS Intel |
-| [`FlexColor-Reborn-v4.8.13.10-Source.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor-Reborn-v4.8.13.10-Source.zip) | Source |
+| [`FlexColor_Reborn_Setup_v4.8.9.1.12.exe`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_Setup_v4.8.9.1.12.exe) | Windows x64 installer |
+| [`FlexColor_Reborn_Portable_v4.8.9.1.12.exe`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_Portable_v4.8.9.1.12.exe) | Windows x64 single-file portable |
+| [`FlexColor_Reborn_Portable_v4.8.9.1.12.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_Portable_v4.8.9.1.12.zip) | Windows x64 folder portable |
+| [`FlexColor_Reborn_v4.8.13.11_macOS_arm64.dmg`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v4.8.13.11_macOS_arm64.dmg) | macOS Apple Silicon |
+| [`FlexColor_Reborn_v4.8.13.11_macOS_arm64.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v4.8.13.11_macOS_arm64.zip) | macOS Apple Silicon |
+| [`FlexColor_Reborn_v4.8.13.11_macOS_x64.dmg`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v4.8.13.11_macOS_x64.dmg) | macOS Intel |
+| [`FlexColor_Reborn_v4.8.13.11_macOS_x64.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v4.8.13.11_macOS_x64.zip) | macOS Intel |
+| [`FlexColor-Reborn-v4.8.13.11-Source.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor-Reborn-v4.8.13.11-Source.zip) | Source |
 
 Sizes and SHA-256 checksums for every asset are listed in `SHA256SUMS.txt` on the Release page.
 
@@ -265,7 +262,7 @@ Also published on the Release: `README.md`, `README.en.md`, `LICENSE`,
 
 ### Installer (Windows)
 
-1. Run `FlexColor_Reborn_Setup_v4.8.9.1.11.exe` (Simplified Chinese, classic Windows
+1. Run `FlexColor_Reborn_Setup_v4.8.9.1.12.exe` (Simplified Chinese, classic Windows
    wizard). Choose installation folder, shortcuts, and whether to launch.
 2. Default install location is `%LOCALAPPDATA%\Programs\FlexColor Reborn`;
    **no administrator rights and no Python required**. App files are ~92 MB;
@@ -279,7 +276,7 @@ Also published on the Release: `README.md`, `README.en.md`, `LICENSE`,
 Silent options:
 
 ```powershell
-FlexColor_Reborn_Setup_v4.8.9.1.11.exe /S /DIR="D:\Apps\FlexColor Reborn" /NODESKTOP /NOSTARTMENU /NOLAUNCH
+FlexColor_Reborn_Setup_v4.8.9.1.12.exe /S /DIR="D:\Apps\FlexColor Reborn" /NODESKTOP /NOSTARTMENU /NOLAUNCH
 Uninstall.exe /S
 Uninstall.exe /S /PURGE
 ```
@@ -293,17 +290,17 @@ default user data is kept; `/PURGE` or the uninstaller checkbox removes it.
 
 ### Portable editions
 
-- **Single-file portable:** `FlexColor_Reborn_Portable_v4.8.9.1.11.exe` — copy
+- **Single-file portable:** `FlexColor_Reborn_Portable_v4.8.9.1.12.exe` — copy
   anywhere and double-click; extracts to a temp directory on first launch.
-- **Folder portable ZIP:** `FlexColor_Reborn_Portable_v4.8.9.1.11.zip` — extract and
+- **Folder portable ZIP:** `FlexColor_Reborn_Portable_v4.8.9.1.12.zip` — extract and
   run `FlexColorReborn.exe`.
 - Both create `FlexColor_Reborn_Data` beside the executable for samples, exports,
   and logs, and do not write the registry.
 
 ### macOS (Apple Silicon and Intel)
 
-1. Open `FlexColor_Reborn_v4.8.13.10_macOS_arm64.dmg` (M-series) or
-   `FlexColor_Reborn_v4.8.13.10_macOS_x64.dmg` (Intel), drag **FlexColor Reborn** to
+1. Open `FlexColor_Reborn_v4.8.13.11_macOS_arm64.dmg` (M-series) or
+   `FlexColor_Reborn_v4.8.13.11_macOS_x64.dmg` (Intel), drag **FlexColor Reborn** to
    **Applications**, and eject the disk image. The `.zip` builds contain the same
    `FlexColor Reborn.app`.
 2. The app is ad-hoc signed (no Apple Developer ID), so on first launch use
@@ -403,37 +400,12 @@ python tools\selftest_more.py
 python -m fcr doctor
 ```
 
-Windows 4.8.9.1.11 / macOS 4.8.13.10 verification summary:
+Windows 4.8.9.1.12 / macOS 4.8.13.11 verification summary:
 
-- **HSL / target adjustment / auto border crop (v4.8.9.1.11 / v4.8.13.10)**:
-  8-band HSL + master with a saturation gate; canvas crosshair target adjustment edits
-  HSL bands or adds / moves curve points and exits on Esc; `/api/crop/auto` trims
-  black / white scan borders without trimming clean images.
-- **Lens & film effects / smart dust removal**: distortion, lateral CA, B&W film
-  filters, Structure / Glow, film grain, vignette, plus bright / dark spot detection
-  with sensitivity 0–100 and one-click clear; all stored in non-destructive
-  `FlexEdit.effects` and inherited by same-roll presets (dust spots are per photo).
-- **Zoom-out UX**: the minus button can zoom below Fit while staying centred, a
-  40%–150% slider was added, and wheel zoom is pointer-anchored.
-- **Checks**: `pytest tests` **136 passed, 2 skipped, 18 subtests passed** on
-  Windows 11; `tools/ui_smoke.py` **86 / 86 passed**; new-feature browser check
-  **32 / 32 passed**; 8-language (including RTL) check **0 untranslated** and no JS
-  exceptions; `node --check app.js / i18n.js / i18n-data.js` passed. About dialog,
-  CLI/API and PE resources report **Windows `4.8.9.1.11`** and **macOS `4.8.13.10`**.
-- **Screenshots**: 52 PNGs in `assets/screenshots/` — 49 current `4.8.9.1.11`
-  UI/feature/i18n screenshots plus 3 installer wizard shots; personal paths redacted.
-- **Windows installer / portable (4.8.9.1.11)**: rebuilt
-  `FlexColor_Reborn_Setup_v4.8.9.1.11.exe` (52,465,664 B, SHA-256
-  `f91201b060232c8915bb427c645bc1cdf4fdd0ead0c9a74447a10dc9dd68ba37`), `FlexColor_Reborn_Portable_v4.8.9.1.11.exe` (52,284,095 B,
-  SHA-256 `bec3b6cb8dacb21f7a3065825a7645f8956182cd68eb6ba70dd469c60906c4c8`) and `FlexColor_Reborn_Portable_v4.8.9.1.11.zip`
-  (52,225,701 B, SHA-256 `23cb22414f39d74a3c689b1519cc570eb5759ff18a0f15c24074c8d781892f39`, 125 entries).
-  Silent install, single-file portable and folder portable E2E all passed (version,
-  HSL / FX / auto-crop / dust endpoints, single and batch export, raw preview,
-  silent uninstall cleanup); PE resources and `/api/state` report `4.8.9.1.11`.
-- **macOS (4.8.13.10)**: built and smoke-tested by the `Build macOS` workflow on both
-  arm64 and x64 runners (unit tests, ad-hoc signing, zip verification, headless
-  smoke, Info.plist version 4.8.13.10, minimum macOS 11.0) and attached to the same
-  Release; checksums are in `SHA256SUMS_macOS_arm64.txt` / `SHA256SUMS_macOS_x64.txt`.
+- **Bug-fix release**: fixed develop/crop debounce races when switching photos, importing, batch-editing, exporting, and using history/snapshots/roll preset/repair tools; restored virtual-copy `library_id` after batch operations; truncated stale redo branches; queued rapid density actions; unified grayscale image shape contract in effects; invalid numeric API parameters now return 400; batch JPEG summary always reports 8 bits; TIFF input cannot be saved as 3F; fixed 14-bit Highlight overflow.
+- **Checks**: `pytest tests -q` **143 passed, 2 skipped, 26 subtests passed** on Windows 11; `tools/ui_smoke.py` **86 / 86 passed** with no uncaught JS exceptions; `node --check fcr/web/app.js` and `python -m compileall -q fcr tests` passed. About dialog, CLI/API and PE resources report **Windows `4.8.9.1.12`** and **macOS `4.8.13.11`**.
+- **Windows build**: installer, single-file portable and folder portable are rebuilt from the tagged commit; checksums are in `SHA256SUMS.txt` on the Release page.
+- **macOS build**: built and smoke-tested by the `Build macOS` workflow on both arm64 and x64 runners (unit tests, ad-hoc signing, zip verification, headless smoke, Info.plist version 4.8.13.11, minimum macOS 11.0); checksums are in `SHA256SUMS_macOS_arm64.txt` / `SHA256SUMS_macOS_x64.txt`.
 
 Historical Windows 4.8.9.1.9 / macOS 4.8.13.8 verification summary:
 

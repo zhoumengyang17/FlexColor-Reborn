@@ -9,19 +9,19 @@
 
 **洁净室重写的 FlexColor 4.8.x** —— 3F（`.fff`）显影工作台、14-bit 显影管线、Cineon 密度域去色罩（3F / 16-bit 线性 TIFF）与 Flextight 848 模拟扫描器。
 
-纯 Python（≥3.11）+ numpy + Pillow，后端只用标准库 `ThreadingHTTPServer`，前端是无框架、无 CDN 的本地单页工作台（8 种界面语言：简体中文 / 繁體中文 / English / 日本語 / العربية / Français / Русский / Español；沿用原版 FlexColor 桌面布局与经典 Windows 7 老电脑外观，现代功能用法，Windows 4.8.9.1.11 / macOS 4.8.13.10；Windows 与 macOS 均可本地安装）。**不包含、不链接、不分发任何 Hasselblad / Imacon 的二进制代码、固件、ICC 或安装器。**
+纯 Python（≥3.11）+ numpy + Pillow，后端只用标准库 `ThreadingHTTPServer`，前端是无框架、无 CDN 的本地单页工作台（8 种界面语言：简体中文 / 繁體中文 / English / 日本語 / العربية / Français / Русский / Español；沿用原版 FlexColor 桌面布局与经典 Windows 7 老电脑外观，现代功能用法，Windows 4.8.9.1.12 / macOS 4.8.13.11；Windows 与 macOS 均可本地安装）。**不包含、不链接、不分发任何 Hasselblad / Imacon 的二进制代码、固件、ICC 或安装器。**
 
-Windows 与 macOS 用户可从 [Releases](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest) 下载最新版 **[v4.8.13.10](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/tag/v4.8.13.10)**（Windows `4.8.9.1.11` / macOS `4.8.13.10`）：
+Windows 与 macOS 用户可从 [Releases](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest) 下载最新版 **[v4.8.13.11](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/tag/v4.8.13.11)**（Windows `4.8.9.1.12` / macOS `4.8.13.11`）：
 
-- **Windows**：`FlexColor_Reborn_Setup_v4.8.9.1.11.exe` —— 安装向导释放自带 Python 运行时的桌面应用，创建桌面 / 开始菜单快捷方式并注册「应用和功能」卸载入口，目标机器**无需预装 Python**；
-- **macOS（Apple Silicon）**：`FlexColor_Reborn_v4.8.13.10_macOS_arm64.dmg`（或 `..._macOS_arm64.zip`）；
-- **macOS（Intel）**：`FlexColor_Reborn_v4.8.13.10_macOS_x64.dmg`（或 `..._macOS_x64.zip`）。
+- **Windows**：`FlexColor_Reborn_Setup_v4.8.9.1.12.exe` —— 安装向导释放自带 Python 运行时的桌面应用，创建桌面 / 开始菜单快捷方式并注册「应用和功能」卸载入口，目标机器**无需预装 Python**；
+- **macOS（Apple Silicon）**：`FlexColor_Reborn_v4.8.13.11_macOS_arm64.dmg`（或 `..._macOS_arm64.zip`）；
+- **macOS（Intel）**：`FlexColor_Reborn_v4.8.13.11_macOS_x64.dmg`（或 `..._macOS_x64.zip`）。
 
-> **分平台版本号**：Windows 版沿用哈苏官方 Windows 最终版 FlexColor 4.8.9.1，追加一位为 **`4.8.9.1.11`**（Windows 安装包、便携版、PE 版本资源与 Windows 运行时界面、CLI、API 全部一致）；macOS 版沿用哈苏官方 macOS 最终版 FlexColor 4.8.13，追加一位为 **`4.8.13.10`**（macOS `.app` 的 `Info.plist`、DMG / ZIP 文件名与 macOS 运行时界面、CLI、API 全部一致）。本次 GitHub Release 标签为 **`v4.8.13.10`**，同一 Release 同时提供 Windows `4.8.9.1.11` 与 macOS `4.8.13.10` 产物；历史 Release [`v4.8.9.1.1`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/tag/v4.8.9.1.1)（原 1.4.2）、[`v4.8.9.1.2`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/tag/v4.8.9.1.2)（原 1.4.4）、[`v4.8.9.1.3`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/tag/v4.8.9.1.3)、[`v4.8.13.1`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/tag/v4.8.13.1)、[`v4.8.13.2`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/tag/v4.8.13.2)、[`v4.8.13.3`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/tag/v4.8.13.3)、[`v4.8.13.4`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/tag/v4.8.13.4) 、[`v4.8.13.5`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/tag/v4.8.13.5)、[`v4.8.13.6`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/tag/v4.8.13.6)、[`v4.8.13.7`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/tag/v4.8.13.7)、[`v4.8.13.8`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/tag/v4.8.13.8) 与 [`v4.8.13.9`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/tag/v4.8.13.9) 保持原样。
+> **分平台版本号**：Windows 版沿用哈苏官方 Windows 最终版 FlexColor 4.8.9.1，追加一位为 **`4.8.9.1.12`**（Windows 安装包、便携版、PE 版本资源与 Windows 运行时界面、CLI、API 全部一致）；macOS 版沿用哈苏官方 macOS 最终版 FlexColor 4.8.13，追加一位为 **`4.8.13.11`**（macOS `.app` 的 `Info.plist`、DMG / ZIP 文件名与 macOS 运行时界面、CLI、API 全部一致）。本次 GitHub Release 标签为 **`v4.8.13.11`**，同一 Release 同时提供 Windows `4.8.9.1.12` 与 macOS `4.8.13.11` 产物。GitHub Releases 仅保留三个版本：当前 `v4.8.13.11`，以及 `v1.0.0`、`v1.2.0` 两个历史里程碑归档条目。
 
 ![FlexColor Reborn 工作台](assets/screenshots/01_workbench.png)
 
-> 上图：Windows 4.8.9.1.11 经典外观工作台打开内置示例 `examples/demo_848.fff`。视觉沿用原版 FlexColor 4.8 / Windows 7 老电脑风格——Aero 蓝标题栏与七项菜单、浅灰参数栏、白色凹陷输入框、凸起按钮、蓝滑块、中央黑色预览画布（虚线裁切框）、右侧白底直方图与工具窗；现代化只用于使用逻辑：顶部命令栏 + 底部胶片图库，支持多选/文件夹导入、上一张/下一张、全部自动校正、批量导出与 Q98 4:4:4 高质量 JPEG。v1.4.2 在保持经典控件造型不变的前提下新增浅色（经典）/ 深色 / 自适应（跟随系统）三种外观；v4.8.9.1.4 新增简体中文 / 繁體中文 / English / 日本語 / العربية / Français / Русский / Español 8 种界面语言（菜单栏右侧语言选择器，阿拉伯语 RTL 镜像）；v4.8.9.1.5 将「吸取灰点」升级为可连续拖动实时预览去色罩效果；v4.8.9.1.6 新增 16-bit PNG 无损导出（PNG 支持 8 / 16-bit）；v4.8.9.1.7 新增调色前后对比（原片 / 分屏 / 成片 + 按住 \ 临时查看原片）、Camera Raw 风格右键菜单与像素蛋糕式胶片条（星级 / 旗标 / 色标 / 导出徽标 / 筛选 / 排序）；v4.8.9.1.8 新增画布直接框选放大、指针锚点滚轮缩放、空格拖动平移与双击切换适应/100%；v4.8.9.1.9 新增修复画笔 / 仿制图章、史册历史与命名快照、真实裁剪拉直透视、Export As 预览与预计大小、虚拟副本与同卷参数；v4.8.9.1.10 调整放大后的画布拖动逻辑：放大后左键直接平移、Shift+拖动框选放大。**v4.8.9.1.11 新功能**：新增 HSL 颜色混合器（8 色段 + 总控，带饱和度门限）、画布目标调整工具（拖动改 HSL / 曲线）、自动裁黑边、镜头畸变与色差、黑白胶片滤镜、Structure / Glow、胶片颗粒、暗角、智能除尘（亮 / 暗斑、灵敏度可调、一键清除）；修复缩小体验并新增缩放条 `40%–150%`；借鉴本机 DxO Nik Collection 6 的模块化胶片处理思路（仅查看安装目录与公开资料，未做二进制逆向、未复制代码或素材）。全部图标为本项目自绘 SVG，未使用原版位图或图标文件。
+> 上图：Windows 4.8.9.1.12 经典外观工作台打开内置示例 `examples/demo_848.fff`。视觉沿用原版 FlexColor 4.8 / Windows 7 老电脑风格——Aero 蓝标题栏与七项菜单、浅灰参数栏、白色凹陷输入框、凸起按钮、蓝滑块、中央黑色预览画布（虚线裁切框）、右侧白底直方图与工具窗；现代化只用于使用逻辑：顶部命令栏 + 底部胶片图库，支持多选/文件夹导入、上一张/下一张、全部自动校正、批量导出与 Q98 4:4:4 高质量 JPEG。v1.4.2 在保持经典控件造型不变的前提下新增浅色（经典）/ 深色 / 自适应（跟随系统）三种外观；v4.8.9.1.4 新增简体中文 / 繁體中文 / English / 日本語 / العربية / Français / Русский / Español 8 种界面语言（菜单栏右侧语言选择器，阿拉伯语 RTL 镜像）；v4.8.9.1.5 将「吸取灰点」升级为可连续拖动实时预览去色罩效果；v4.8.9.1.6 新增 16-bit PNG 无损导出（PNG 支持 8 / 16-bit）；v4.8.9.1.7 新增调色前后对比（原片 / 分屏 / 成片 + 按住 \ 临时查看原片）、Camera Raw 风格右键菜单与像素蛋糕式胶片条（星级 / 旗标 / 色标 / 导出徽标 / 筛选 / 排序）；v4.8.9.1.8 新增画布直接框选放大、指针锚点滚轮缩放、空格拖动平移与双击切换适应/100%；v4.8.9.1.9 新增修复画笔 / 仿制图章、史册历史与命名快照、真实裁剪拉直透视、Export As 预览与预计大小、虚拟副本与同卷参数；v4.8.9.1.10 调整放大后的画布拖动逻辑：放大后左键直接平移、Shift+拖动框选放大。**v4.8.9.1.12 新功能**：新增 HSL 颜色混合器（8 色段 + 总控，带饱和度门限）、画布目标调整工具（拖动改 HSL / 曲线）、自动裁黑边、镜头畸变与色差、黑白胶片滤镜、Structure / Glow、胶片颗粒、暗角、智能除尘（亮 / 暗斑、灵敏度可调、一键清除）；修复缩小体验并新增缩放条 `40%–150%`；借鉴本机 DxO Nik Collection 6 的模块化胶片处理思路（仅查看安装目录与公开资料，未做二进制逆向、未复制代码或素材）。全部图标为本项目自绘 SVG，未使用原版位图或图标文件。
 
 ---
 
@@ -58,29 +58,29 @@ Windows 与 macOS 用户可从 [Releases](https://github.com/zhoumengyang17/Flex
 - **Flextight 848 协议模型**：CDB 构造与解码（READ(10)、SET WINDOW 68 B、STOP/REBOOT、INQUIRY、Mainboard 页等）、Sense 数据解析、848 固件四件套校验（OSCode R185 / P3Main v10 / P3CCD v3 / OSLoader）与 Xilinx 头解析、固件下载分块计划（只生成计划，不执行）。
 - **片夹光学码**：33 格 × 0.08 cm 的 15-bit 光学码编码 / 解码、暗/亮/校验错误分类、别名解析，以及 20+ 种标准片夹 / 画幅表。
 - **模拟扫描**：`demo`（演示照片）/ `procedural`（薄暮）/ `chart`（色卡）或任意图片；按所选画幅与 dpi 计算像素尺寸与 take，生成带真实噪点、暗场/白场校准、行间隙交错与 RGB 对齐的线性 14-bit 场景，写出完整 3F 并带 9 步扫描日志。
-- **本地 Web 工作台（v4.8.9.1.11：原版 FlexColor / Windows 7 经典外观 + 现代工作流 + 三态外观主题 + 八语言界面）**：沿用原版 FlexColor 桌面布局骨架与操作分区——Aero 风格标题栏、可展开的「文件 / 编辑 / 图像 / 查看 / 维护保养 / 窗口 / 帮助」菜单栏、左侧参数栏（预设 / 画夹 / 模式 / 校正快捷图标 / 尺寸 / 查看）、中央预览画布（适应 / 100% / ± 缩放、裁切虚线开关、可拖动的原片 / 成片分屏）、右侧十一个属性标签页（直方图 / 曲线 / 色彩 / HSL / 去色罩 / 细节 / 特效 / 修复 / 史册 / 裁剪 / 输出）；v1.4.1 按用户澄清把 UI 视觉回退并统一为老电脑经典风格（浅灰 `#f0f0f0` 面板、白色凹陷输入框、经典凸起按钮、蓝滑块、宋体/Tahoma 12 px、Aero 蓝标题栏弹窗），现代工作流入口全部保留并改用同一套经典控件皮肤：顶部命令栏（导入照片 / 导入文件夹 / 更多 / 上一张·下一张 / 当前文件与尺寸·图库位置 / 全部自动校正 / 批量导出 / 导出）、画布下方胶片图库（经典选中框缩略图、3F/TIFF 徽标、已调整标记、Win7 绿色进度条、添加照片 / 批量导出 / 清空）、无照片时的空状态引导、白底经典四联直方图与白底浅网格曲线、经典去色罩仪表盘；导入弹窗（一次性多选、导入文件夹、上传到工作区、拖放提示、按路径导入高级项、内置示例与最近打开）、批量导出弹窗（格式/位深/质量/目录/实时进度/逐张结果/打开输出文件夹）与二次确认弹窗均为经典 Win7 对话框样式。**v1.3.0 起的导入兼容继续保留**：3F 兼容 Photoshop 重存单 IFD 与原生多 IFD，原生文件选择框、流式上传 `out/imports` 与拖放导入；修复导出提示 `bitsTxt` 未定义等历史 JS 异常。**v1.4.0 交互细节**：键盘 ←/→ 切换照片、`Esc` 关闭弹窗、`Ctrl+O` 打开导入弹窗、拖动整文件夹进窗口自动递归上传导入。**v1.4.2 外观**：在经典皮肤内增加浅色（经典，默认）/ 深色 / 自适应（读取 Windows 系统主题）三种外观，菜单栏右侧主题按钮与「查看 → 外观主题」切换并持久化。**v4.8.9.1.4 语言**：菜单栏右侧语言选择器支持 8 种语言，阿拉伯语 RTL 镜像，非简体中文下标签页自动换行、标签宽度自适应，简体中文原布局不变。**v4.8.9.1.5 灰点拖动**：灰点取样模式保持连续拖动实时预览，黄色十字标记可直接拖动，`Esc` 取消并恢复原灰点。**v4.8.9.1.7 新功能**：画布顶部三段对比条（原片 / 分屏 / 成片）、左栏「查看原片」与按住 `\` 临时查看、画布与缩略图右键菜单（缩放 / 对比 / 自动色阶 / 导出 / 另存 3F / 星级 / 旗标 / 色标 / 资源管理器定位 / 复制路径）、像素蛋糕式胶片条（卡片星级、留用/排除旗标、色标描边、已导出徽标、筛选 / 排序 / 滚动、右侧菜单与快捷键 P/X/U、0–5、6–9）。**v4.8.9.1.8 新功能**：画布直接左键框选放大并居中（实时显示目标倍率）、滚轮以指针为锚点缩放、按住空格或中键拖动平移、双击切换适应/100%，八语言提示同步。**v4.8.9.1.9 新功能**：新增修复 / 史册 / 裁剪标签页与输出页 Export As 预览，支持仿制图章、历史撤销重做、命名快照、虚拟副本、同卷参数继承与真实裁剪拉直透视。**v4.8.9.1.10 手势调整**：放大到超出视口后左键直接拖动平移（光标为抓取手形），`Shift+拖动` 仍可框选放大；适应窗口时左键拖动仍框选放大，空格 / 中键平移保留。
+- **本地 Web 工作台（v4.8.9.1.12：原版 FlexColor / Windows 7 经典外观 + 现代工作流 + 三态外观主题 + 八语言界面）**：沿用原版 FlexColor 桌面布局骨架与操作分区——Aero 风格标题栏、可展开的「文件 / 编辑 / 图像 / 查看 / 维护保养 / 窗口 / 帮助」菜单栏、左侧参数栏（预设 / 画夹 / 模式 / 校正快捷图标 / 尺寸 / 查看）、中央预览画布（适应 / 100% / ± 缩放、裁切虚线开关、可拖动的原片 / 成片分屏）、右侧十一个属性标签页（直方图 / 曲线 / 色彩 / HSL / 去色罩 / 细节 / 特效 / 修复 / 史册 / 裁剪 / 输出）；v1.4.1 按用户澄清把 UI 视觉回退并统一为老电脑经典风格（浅灰 `#f0f0f0` 面板、白色凹陷输入框、经典凸起按钮、蓝滑块、宋体/Tahoma 12 px、Aero 蓝标题栏弹窗），现代工作流入口全部保留并改用同一套经典控件皮肤：顶部命令栏（导入照片 / 导入文件夹 / 更多 / 上一张·下一张 / 当前文件与尺寸·图库位置 / 全部自动校正 / 批量导出 / 导出）、画布下方胶片图库（经典选中框缩略图、3F/TIFF 徽标、已调整标记、Win7 绿色进度条、添加照片 / 批量导出 / 清空）、无照片时的空状态引导、白底经典四联直方图与白底浅网格曲线、经典去色罩仪表盘；导入弹窗（一次性多选、导入文件夹、上传到工作区、拖放提示、按路径导入高级项、内置示例与最近打开）、批量导出弹窗（格式/位深/质量/目录/实时进度/逐张结果/打开输出文件夹）与二次确认弹窗均为经典 Win7 对话框样式。**v1.3.0 起的导入兼容继续保留**：3F 兼容 Photoshop 重存单 IFD 与原生多 IFD，原生文件选择框、流式上传 `out/imports` 与拖放导入；修复导出提示 `bitsTxt` 未定义等历史 JS 异常。**v1.4.0 交互细节**：键盘 ←/→ 切换照片、`Esc` 关闭弹窗、`Ctrl+O` 打开导入弹窗、拖动整文件夹进窗口自动递归上传导入。**v1.4.2 外观**：在经典皮肤内增加浅色（经典，默认）/ 深色 / 自适应（读取 Windows 系统主题）三种外观，菜单栏右侧主题按钮与「查看 → 外观主题」切换并持久化。**v4.8.9.1.4 语言**：菜单栏右侧语言选择器支持 8 种语言，阿拉伯语 RTL 镜像，非简体中文下标签页自动换行、标签宽度自适应，简体中文原布局不变。**v4.8.9.1.5 灰点拖动**：灰点取样模式保持连续拖动实时预览，黄色十字标记可直接拖动，`Esc` 取消并恢复原灰点。**v4.8.9.1.7 新功能**：画布顶部三段对比条（原片 / 分屏 / 成片）、左栏「查看原片」与按住 `\` 临时查看、画布与缩略图右键菜单（缩放 / 对比 / 自动色阶 / 导出 / 另存 3F / 星级 / 旗标 / 色标 / 资源管理器定位 / 复制路径）、像素蛋糕式胶片条（卡片星级、留用/排除旗标、色标描边、已导出徽标、筛选 / 排序 / 滚动、右侧菜单与快捷键 P/X/U、0–5、6–9）。**v4.8.9.1.8 新功能**：画布直接左键框选放大并居中（实时显示目标倍率）、滚轮以指针为锚点缩放、按住空格或中键拖动平移、双击切换适应/100%，八语言提示同步。**v4.8.9.1.9 新功能**：新增修复 / 史册 / 裁剪标签页与输出页 Export As 预览，支持仿制图章、历史撤销重做、命名快照、虚拟副本、同卷参数继承与真实裁剪拉直透视。**v4.8.9.1.10 手势调整**：放大到超出视口后左键直接拖动平移（光标为抓取手形），`Shift+拖动` 仍可框选放大；适应窗口时左键拖动仍框选放大，空格 / 中键平移保留。
 - **五大 Photoshop 风格新功能（v4.8.9.1.9 / v4.8.13.8）**：
   - **灰尘 / 划痕修复**：新增「修复」标签页。修复画笔用环带匹配 + 内容感知补丁 + 羽化融合修补灰尘和划痕；仿制图章用可设置取样点的固定偏移仿制，两种笔刷都支持实时叠加层、笔刷大小与不透明度、撤销最后一笔 / 清空全部，并随图库持久化（`fcr/retouch.py`）。
   - **历史面板、命名快照与虚拟副本**：新增「史册」标签页，每张照片最多 30 步可撤销 / 重做 / 跳转历史；最多 30 个命名快照可保存 / 应用 / 删除；右键胶片条可创建虚拟副本（`root_id~vcN`，共享源文件、独立调整与历史）。
   - **真实裁剪、拉直与透视校正**：新增「裁剪」标签页，支持旋转拉直（自动缩放裁边不露黑角）、梯形垂直 / 水平透视、画面拖动裁剪框、重置；裁剪坐标相对拉直与透视后的完整画幅归一化记录，并实时计算输出像素尺寸（`fcr/geometry.py`）。
   - **Export As 预览与预计文件大小**：新增「输出」标签页提供导出预览、按当前格式 / 位深 / 质量 / 尺寸预计文件大小；批量导出弹窗增加整批总大小估算。JPEG 固定 8-bit，16-bit 请选择 TIFF 或 PNG。
   - **非破坏调整栈与同卷参数继承**：`FlexEdit` 统一封装裁剪 / 拉直 / 透视 / 修复笔划并存入 `settings_list["FlexEdit"]`，预览、实时预览、缩略图、自动校正、导出全链路经 `fcr/edits.py::apply_all`；可将当前调整保存为「同卷参数」并应用到同卷其他照片，不覆盖目标自身的 `FlexEdit` 与分辨率（`fcr/rolls.py`）。
-- **macOS 本地版（macOS 4.8.13.10，功能自 v4.8.9.1.2 引入）**：同一套源码在 macOS 上打包为原生 `FlexColor Reborn.app`，分别提供 **Apple Silicon（arm64）** 与 **Intel（x64）** 构建（`.dmg` 拖入「应用程序」安装，或使用 `.zip`）。界面、3F/TIFF 导入、14-bit 显影、Cineon 去色罩、灰点吸管、图库、批量导出与模拟扫描与 Windows 版完全一致；保留原版哈苏 FlexColor 的经典桌面外观与使用逻辑。macOS 适配包括：本地数据目录 `~/Library/Application Support/FlexColor Reborn`、POSIX 文件锁单实例、`osascript` 原生多选文件 / 文件夹对话框、`open` 打开输出目录、自适应主题读取 `defaults read -g AppleInterfaceStyle`、快捷键 ⌘O / ⌘S / ⌘E 与菜单中的 `⌘` 标签、Chromium 系浏览器（Chrome / Edge / Brave / Chromium / Vivaldi）`--app` 独立窗口（`--use-mock-keychain` 避免钥匙串弹窗；未安装时回退默认浏览器并提示关闭方式）。**限制**：没有 Apple Developer ID，安装包为 ad-hoc 签名，首次打开需右键 →「打开」或执行 `xattr -dr com.apple.quarantine "/Applications/FlexColor Reborn.app"`；原厂 Flextight 848 实机 SCSI 传输仅支持 Windows（macOS 上仍可使用 3F/TIFF 处理、显影与模拟扫描）。
+- **macOS 本地版（macOS 4.8.13.11，功能自 v4.8.9.1.2 引入）**：同一套源码在 macOS 上打包为原生 `FlexColor Reborn.app`，分别提供 **Apple Silicon（arm64）** 与 **Intel（x64）** 构建（`.dmg` 拖入「应用程序」安装，或使用 `.zip`）。界面、3F/TIFF 导入、14-bit 显影、Cineon 去色罩、灰点吸管、图库、批量导出与模拟扫描与 Windows 版完全一致；保留原版哈苏 FlexColor 的经典桌面外观与使用逻辑。macOS 适配包括：本地数据目录 `~/Library/Application Support/FlexColor Reborn`、POSIX 文件锁单实例、`osascript` 原生多选文件 / 文件夹对话框、`open` 打开输出目录、自适应主题读取 `defaults read -g AppleInterfaceStyle`、快捷键 ⌘O / ⌘S / ⌘E 与菜单中的 `⌘` 标签、Chromium 系浏览器（Chrome / Edge / Brave / Chromium / Vivaldi）`--app` 独立窗口（`--use-mock-keychain` 避免钥匙串弹窗；未安装时回退默认浏览器并提示关闭方式）。**限制**：没有 Apple Developer ID，安装包为 ad-hoc 签名，首次打开需右键 →「打开」或执行 `xattr -dr com.apple.quarantine "/Applications/FlexColor Reborn.app"`；原厂 Flextight 848 实机 SCSI 传输仅支持 Windows（macOS 上仍可使用 3F/TIFF 处理、显影与模拟扫描）。
 - **CLI**：`serve` / `info` / `develop` / `make3f` / `scan` / `firmware` / `holders` / `presets` / `doctor`。
 
-## 本地安装版（Windows 4.8.9.1.11 / macOS 4.8.13.10）
+## 本地安装版（Windows 4.8.9.1.12 / macOS 4.8.13.11）
 
-> 以下安装包、便携版、macOS 双架构产物与源码包均随 **v4.8.13.10** Release 发布；`/releases/latest/download/...` 链接始终指向当前最新正式版。
+> 以下安装包、便携版、macOS 双架构产物与源码包均随 **v4.8.13.11** Release 发布；`/releases/latest/download/...` 链接始终指向当前最新正式版。
 
 ### Windows 安装版（推荐）
 
-**安装包（GitHub Release）：[`FlexColor_Reborn_Setup_v4.8.9.1.11.exe`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_Setup_v4.8.9.1.11.exe)**（内嵌完整自包含运行时与应用载荷；体积与 SHA-256 见 Release 资产表与 `SHA256SUMS.txt`）。
+**安装包（GitHub Release）：[`FlexColor_Reborn_Setup_v4.8.9.1.12.exe`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_Setup_v4.8.9.1.12.exe)**（内嵌完整自包含运行时与应用载荷；体积与 SHA-256 见 Release 资产表与 `SHA256SUMS.txt`）。
 
 ![FlexColor Reborn 安装向导](assets/screenshots/10_installer_welcome.png)
 
 ### 安装与使用
 
-1. 双击 `FlexColor_Reborn_Setup_v4.8.9.1.11.exe` 启动向导（简体中文，经典 Windows 安装界面）。
+1. 双击 `FlexColor_Reborn_Setup_v4.8.9.1.12.exe` 启动向导（简体中文，经典 Windows 安装界面）。
 2. 选择安装位置、快捷方式与是否安装后启动。默认安装到当前用户目录 `%LOCALAPPDATA%\Programs\FlexColor Reborn`，**无需管理员权限，也无需预装 Python**；应用文件约 92 MB，首次启动约占用数秒准备示例文件。
 3. 点击「安装(I)」，完成后点击「完成(F)」即可启动。程序以 Edge / Chrome 的独立应用窗口（`--app` 模式）打开经典 FlexColor 风格工作台，使用独立浏览器配置目录，不干扰日常浏览器；**关闭窗口即停止本地服务**，再次从快捷方式启动即可。
 4. **导入照片（v1.4.0 起）**：点击顶部命令栏蓝色「导入照片」按钮一次选择多张 `.fff / .3f / .tif / .tiff`，或点「导入文件夹」选中整个文件夹递归导入；也可以直接把多张照片或文件夹拖进窗口任意位置。导入后照片进入底部胶片图库并自动打开第一张，重启后图库与每张照片的调整自动恢复。旧的「按路径导入（高级）」、内置示例与最近打开仍保留在「更多导入方式…」弹窗中。
@@ -118,7 +118,7 @@ Windows 与 macOS 用户可从 [Releases](https://github.com/zhoumengyang17/Flex
 
 ```powershell
 # 安装到指定目录，不创建桌面 / 开始菜单快捷方式，不自动启动
-FlexColor_Reborn_Setup_v4.8.9.1.11.exe /S /DIR="D:\Apps\FlexColor Reborn" /NODESKTOP /NOSTARTMENU /NOLAUNCH
+FlexColor_Reborn_Setup_v4.8.9.1.12.exe /S /DIR="D:\Apps\FlexColor Reborn" /NODESKTOP /NOSTARTMENU /NOLAUNCH
 
 # 静默卸载（保留用户数据） / 同时删除用户数据
 Uninstall.exe /S
@@ -133,21 +133,21 @@ Uninstall.exe /S /PURGE
 
 除安装包外，Release 还提供两种绿色便携形式（启动后在 exe 同目录下创建 `FlexColor_Reborn_Data` 保存示例、导出与日志，不写注册表）：
 
-- **单文件版**：[`FlexColor_Reborn_Portable_v4.8.9.1.11.exe`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_Portable_v4.8.9.1.11.exe)，复制到任意目录双击即可运行；每次启动会先解压到系统临时目录，首次启动稍慢。
-- **文件夹版 / ZIP**：[`FlexColor_Reborn_Portable_v4.8.9.1.11.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_Portable_v4.8.9.1.11.zip)，解压后直接运行 `FlexColorReborn.exe`。
-- **源码包**：[`FlexColor-Reborn-v4.8.13.10-Source.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor-Reborn-v4.8.13.10-Source.zip)（由 git 跟踪文件打包；SHA-256 见 `SHA256SUMS.txt`）。
+- **单文件版**：[`FlexColor_Reborn_Portable_v4.8.9.1.12.exe`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_Portable_v4.8.9.1.12.exe)，复制到任意目录双击即可运行；每次启动会先解压到系统临时目录，首次启动稍慢。
+- **文件夹版 / ZIP**：[`FlexColor_Reborn_Portable_v4.8.9.1.12.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_Portable_v4.8.9.1.12.zip)，解压后直接运行 `FlexColorReborn.exe`。
+- **源码包**：[`FlexColor-Reborn-v4.8.13.11-Source.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor-Reborn-v4.8.13.11-Source.zip)（由 git 跟踪文件打包；SHA-256 见 `SHA256SUMS.txt`）。
 
 便携版与安装版共用同一份运行时源码与内置示例；同一时刻只允许一个同类型实例运行（便携版使用独立于安装版的单实例互斥量）。自动化测试若需与正在运行的旧便携版并存，可为进程设置环境变量 `FCR_MUTEX_SUFFIX`（仅字母数字、`-`、`_`）来隔离互斥量命名空间；普通使用无需设置。
 
 ### macOS 安装版（Apple Silicon / Intel）
 
-macOS 版与 Windows 版是**同一个程序**的 macOS 原生打包（macOS 应用版本 **4.8.13.10**），界面保持原版哈苏 FlexColor 4.8 / Windows 7 老电脑风格与既有操作逻辑，只是把本地桌面外壳换成 macOS 原生方式。
+macOS 版与 Windows 版是**同一个程序**的 macOS 原生打包（macOS 应用版本 **4.8.13.11**），界面保持原版哈苏 FlexColor 4.8 / Windows 7 老电脑风格与既有操作逻辑，只是把本地桌面外壳换成 macOS 原生方式。
 
 | 下载 | 适用机器 | 安装方式 |
 | --- | --- | --- |
-| [`FlexColor_Reborn_v4.8.13.10_macOS_arm64.dmg`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v4.8.13.10_macOS_arm64.dmg) | Apple Silicon（M1 / M2 / M3 / M4 等） | 打开 `.dmg`，把 `FlexColor Reborn` 拖到 `Applications` |
-| [`FlexColor_Reborn_v4.8.13.10_macOS_x64.dmg`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v4.8.13.10_macOS_x64.dmg) | Intel Mac | 同上 |
-| [`FlexColor_Reborn_v4.8.13.10_macOS_arm64.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v4.8.13.10_macOS_arm64.zip) / [`..._x64.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v4.8.13.10_macOS_x64.zip) | 对应架构 | 解压得到 `FlexColor Reborn.app`，拖入「应用程序」 |
+| [`FlexColor_Reborn_v4.8.13.11_macOS_arm64.dmg`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v4.8.13.11_macOS_arm64.dmg) | Apple Silicon（M1 / M2 / M3 / M4 等） | 打开 `.dmg`，把 `FlexColor Reborn` 拖到 `Applications` |
+| [`FlexColor_Reborn_v4.8.13.11_macOS_x64.dmg`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v4.8.13.11_macOS_x64.dmg) | Intel Mac | 同上 |
+| [`FlexColor_Reborn_v4.8.13.11_macOS_arm64.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v4.8.13.11_macOS_arm64.zip) / [`..._x64.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v4.8.13.11_macOS_x64.zip) | 对应架构 | 解压得到 `FlexColor Reborn.app`，拖入「应用程序」 |
 
 系统要求：macOS 11 Big Sur 或更新版本（arm64 包需要 Apple Silicon；Intel 包为 x86_64 原生）。应用自带 Python 运行时、Web 资源与示例，**无需安装 Python、Homebrew 或任何依赖**。
 
@@ -174,35 +174,26 @@ pip install -r requirements.txt "pyinstaller==6.22.3"
 python tools/make_icon.py               # 生成 assets/flexcolor_reborn.icns（iconutil）
 python tools/build_macos.py --arch arm64   # 或 --arch x64
 python tools/macos_smoke.py "dist/FlexColor Reborn.app"
-# 产物：dist/FlexColor Reborn.app、dist/FlexColor_Reborn_v4.8.13.10_macOS_<arch>.zip/.dmg
+# 产物：dist/FlexColor Reborn.app、dist/FlexColor_Reborn_v4.8.13.11_macOS_<arch>.zip/.dmg
 ```
 
 > 说明：macOS 产物必须由 macOS 上的 PyInstaller 构建，Windows 开发机无法交叉编译 `.app`；仓库的 `.github/workflows/build-macos.yml` 会在两种架构的 runner 上自动执行单元测试、构建、ad-hoc 签名与无浏览器冒烟测试并上传产物。为兼容 macOS 11.0，工作流按架构强制安装最低部署目标的 NumPy 2.5.5 wheel（arm64 使用 `macosx_11_0_arm64`，x64 使用 `macosx_10_13_x86_64`）；`tools/build_macos.py` 会逐个检查 `.app` 内全部 Mach-O 的最低系统版本，任何高于 `Info.plist` 中 `LSMinimumSystemVersion=11.0` 的二进制都会直接中止构建。
 
-### macOS 4.8.13.10 / Windows 4.8.9.1.11 发布记录（当前）
+### macOS 4.8.13.11 / Windows 4.8.9.1.12 发布记录（当前）
 
-日期 2026-12-22（UTC+8）。**HSL / 目标调整 · 自动裁黑边 · 镜头与胶片特效 · 智能除尘 · 缩小体验**：围绕 3F 去色罩与胶片调整主线补齐色彩混合、画布目标调整、自动裁边、镜头与胶片风格、智能除尘，并修复缩小体验；Windows 版 **`4.8.9.1.11`** / macOS 版 **`4.8.13.10`**，GitHub Release **`v4.8.13.10`**。
+日期 2026-12-22（UTC+8）。**全面 Bug 修复版**：保持经典 FlexColor / Windows 7 老电脑界面、8 语言界面与既有 3F 去色罩、密度域引擎、HSL / 特效 / 修复 / 史册 / 裁剪能力不变，集中修复显影与裁剪防抖竞态、虚拟副本批量操作恢复、历史重做分支、灰度图特效维度、API 数值校验、JPEG 批量位深汇总、TIFF 禁止另存 3F、14-bit Highlight 越界与密度操作连点队列等问题；Windows 版 **`4.8.9.1.12`** / macOS 版 **`4.8.13.11`**，GitHub Release **`v4.8.13.11`**。
 
-- **HSL 颜色混合器**：新增「HSL」标签页，8 个色段（红 / 橙 / 黄 / 绿 / 青 / 蓝 / 紫 / 洋红）+ 总控色相 / 饱和度 / 明亮度，带饱和度门限（中性灰不被色段误调）。
-- **目标调整工具**：画布十字准星可直接拖动采样 — HSL 面板下定位色段并改参数，曲线面板下新增 / 移动曲线控制点，`Esc` 退出。
-- **自动裁黑边**：自动检测扫描边缘黑边 / 白边并裁掉，干净画面不误裁（修正初版 2 px 误裁）。
-- **镜头与胶片特效**：镜头畸变（桶形 / 枕形）、横向色差、黑白胶片滤镜、Structure / Glow、胶片颗粒、暗角；全部进入非破坏 `FlexEdit.effects` 并随预览 / 缩略图 / 导出 / 同卷继承统一生效。
-- **智能除尘**：拆分亮斑 / 暗斑检测，灵敏度 0–100 可调、亮斑 / 暗斑 / 两者可选，一键检测与清除；修正亮斑光晕与暗斑连通、灰度二维输入经过镜头模块维度坍缩。
-- **缩小体验修复**：`−` 可缩小到适应窗口以下并保持居中，新增 `40%–150%` 缩放条，滚轮以指针为锚点缩小。
-- **多语言**：新增 UI 与说明同步 8 种界面语言（含阿拉伯语 RTL），`i18n-data.js` 为 7 个目标语言 × 1327 条 strings + 13 blocks。
-- **DxO Nik Collection 6 借鉴**：仅查看本机安装目录与公开资料（Analog Efex / Color Efex / Silver Efex / Dfine / Viveza / Perspective 的模块划分），未做二进制逆向，未复制任何第三方代码或素材。
-
-验证：Windows 11 本机 `pytest tests` **136 passed, 2 skipped, 18 subtests passed**；真实浏览器 UI 冒烟 **86 / 86 通过**；新功能界面检查 **32 / 32 通过**；8 语言新面板无漏译、无 JS 异常；`node --check` 通过。Windows 安装版、单文件便携版与文件夹便携版 E2E 全部通过（版本、HSL / FX / 自动裁边 / 除尘接口、单张 / 批量导出与静默卸载）；PE 版本资源与 `/api/state` 均为 `4.8.9.1.11`。macOS 由 `Build macOS` 工作流在 arm64 / x64 双架构完成单测、构建、ad-hoc 签名与无头冒烟后随同一 Release 发布。
+验证：`pytest tests -q` **143 passed, 2 skipped, 26 subtests passed**；`tools/ui_smoke.py` **86 / 86 通过**、无未捕获 JS 异常；`node --check fcr/web/app.js` 与 `python -m compileall -q fcr tests` 通过；Windows 安装版、单文件便携版、文件夹便携版均验证版本、接口、导出与静默安装卸载；macOS arm64 / x64 由 `Build macOS` 工作流完成单测、构建、ad-hoc 签名、无头冒烟与 Info.plist 版本校验后随同一 Release 发布。
 
 构建产物：
 
 | 产物 | 平台 / 架构 | 说明 |
 | --- | --- | --- |
-| `FlexColor_Reborn_Setup_v4.8.9.1.11.exe` | Windows x64 | 本地安装向导（自带 Python 运行时），52,465,664 B，SHA-256 `f91201b060232c8915bb427c645bc1cdf4fdd0ead0c9a74447a10dc9dd68ba37` |
-| `FlexColor_Reborn_Portable_v4.8.9.1.11.exe` / `.zip` | Windows x64 | 绿色便携版（单文件 52,284,095 B，SHA-256 `bec3b6cb8dacb21f7a3065825a7645f8956182cd68eb6ba70dd469c60906c4c8` / ZIP 52,225,701 B，SHA-256 `23cb22414f39d74a3c689b1519cc570eb5759ff18a0f15c24074c8d781892f39`，125 条目） |
-| `FlexColor_Reborn_v4.8.13.10_macOS_arm64.dmg` / `.zip` | macOS Apple Silicon | Build macOS 构建，ad-hoc 签名，最低 macOS 11.0；校验值见 Release `SHA256SUMS_macOS_arm64.txt` |
-| `FlexColor_Reborn_v4.8.13.10_macOS_x64.dmg` / `.zip` | macOS Intel | Build macOS 构建，ad-hoc 签名，最低 macOS 11.0；校验值见 Release `SHA256SUMS_macOS_x64.txt` |
-| `FlexColor-Reborn-v4.8.13.10-Source.zip` | 源码 | 由 tag `v4.8.13.10` 对应提交归档，校验值见 Release `SHA256SUMS.txt` |
+| `FlexColor_Reborn_Setup_v4.8.9.1.12.exe` | Windows x64 | 本地安装向导（自带 Python 运行时）；校验值见 Release `SHA256SUMS.txt` |
+| `FlexColor_Reborn_Portable_v4.8.9.1.12.exe` / `.zip` | Windows x64 | 绿色便携版（单文件 / 文件夹）；校验值见 Release `SHA256SUMS.txt` |
+| `FlexColor_Reborn_v4.8.13.11_macOS_arm64.dmg` / `.zip` | macOS Apple Silicon | Build macOS 构建，ad-hoc 签名，最低 macOS 11.0；校验值见 `SHA256SUMS_macOS_arm64.txt` |
+| `FlexColor_Reborn_v4.8.13.11_macOS_x64.dmg` / `.zip` | macOS Intel | Build macOS 构建，ad-hoc 签名，最低 macOS 11.0；校验值见 `SHA256SUMS_macOS_x64.txt` |
+| `FlexColor-Reborn-v4.8.13.11-Source.zip` | 源码 | 由 tag `v4.8.13.11` 对应提交归档；校验值见 Release `SHA256SUMS.txt` |
 
 ### macOS 4.8.13.9 / Windows 4.8.9.1.10 发布记录（历史）
 
@@ -389,7 +380,7 @@ GitHub Release 标签 **`v4.8.13.2`**，同一 Release 继续提供 Windows `4.8
 | `FlexColor_Reborn_Portable_v1.4.2.zip` | 51,688,495 | `e82a8d53c21a2889ce53480d6357d9d7ee5920095237829744251ecdf7d6c1ee` |
 | `FlexColor-Reborn-v4.8.9.1.1-Source.zip` | 见 Release 资产表 | 见 `SHA256SUMS.txt` |
 
-上述文件与 README、LICENSE、THIRD-PARTY-NOTICES.md、requirements.txt 一并发布于 [v4.8.9.1.1 Release](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/tag/v4.8.9.1.1)，完整校验和见 [v4.8.9.1.1 的 SHA256SUMS.txt](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/download/v4.8.9.1.1/SHA256SUMS.txt)。v1.4.2 在经典皮肤上增加深色 / 自适应主题，并修复原生导入对话框层级与重复任务栏图标，完整变更见 `CHANGELOG.md`。
+v1.4.x 时期的旧构建与旧 Release 已按“GitHub 仅保留三个版本、CHANGELOG 仅保留三个版本”的要求清理；v1.4.2 的主题、原生导入对话框层级修复等能力均已并入当前版本，完整变更见 `CHANGELOG.md`。
 
 验证记录（2026-12-21，v1.4.2 最终产物）：全量单元测试 **83 / 83 通过**（新增三态主题 API / 非法模式拒绝 / 重启持久化测试，经典主题静态契约与深色变量/主题入口契约同步）；真实浏览器界面冒烟 **63 / 63 通过**（**18 张**界面截图，新增深色工作台、深色查看菜单、深色导入弹窗，并覆盖经典浅色默认、三态循环切换、深色计算样式与画布底色、自适应解析、菜单切回浅色、版本 `v1.4.2`、无未捕获 JS 异常）；E2E 安装/卸载/便携版验收 静默安装 rc=0、注册表 DisplayName=`FlexColor Reborn 1.4.2` / DisplayVersion=`1.4.2`；真实 Edge `--app` 主窗口（`FlexColor Reborn · 3F 显影工作台`）下原生多选文件对话框（`导入照片（可多选）`）与文件夹对话框（`浏览文件夹`）均验证：`GW_OWNER` 为主窗口、扩展样式 `0x10181`（`WS_EX_TOOLWINDOW=True`、`WS_EX_APPWINDOW=False`）、临时置顶后恢复非置顶且保持前台、窗口可见，取消返回 `cancelled:true`；三态主题 API 验证 `light/dark/auto` 切换、非法 `blue` 返回 400、`library.json` 持久化与重启恢复 `theme=dark`、恢复浅色；清空演示图库后文件夹导入 2 张 16-bit TIFF 2/2 → 批量自动校正 2/2（157.9 ms）→ 批量导出 JPEG Q98 2/2（141.5 ms，`4:4:4` sampling=0、588 B sRGB ICC、尺寸与源一致）→ 重启后图库 2 项/活动照片/`edited`/主题 `dark` 恢复；静默卸载 rc=0，目录与 HKCU 卸载注册项清理干净；单文件便携版 `v1.4.2` 自测示例预览 1400×1050、主题持久化 API 通过；37 张 16-bit TIFF 现代工作流验证（v1.4.0 执行，显影/批处理/导出内核在 v1.4.1–v1.4.2 未改动）：文件夹一次导入 37/37、批量自动校正 37/37、批量导出 JPEG Q98 4:4:4 共 37/37（平均 6.96 MB），技术核验 37/37 OK，验证记录未随仓库分发。详细变更与修复见 [CHANGELOG.md](CHANGELOG.md)。
 
