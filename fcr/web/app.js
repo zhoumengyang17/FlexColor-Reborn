@@ -124,6 +124,14 @@
     fxDustSens: 50,
     fxDustMode: 'both',
     developLabel: '调整参数',
+    // AI 强力除尘（PURE Neg + film-dust + FibreNet，4.8.9.1.15+）
+    aiDust: null,
+    aiJob: null,
+    aiDustSens: 100,
+    aiDustMode: 'auto',
+    aiDustCats: ['dust', 'fibers', 'scratches', 'patches'],
+    aiBusy: false,
+    aiPollTimer: null,
   };
 
   let editActionBusy = false;
@@ -1188,7 +1196,16 @@
     lens: { distortion: 0, ca: 0 },
     grain: { enabled: true, amount: 0, size: 45, roughness: 45 },
     vignette: { enabled: true, amount: 0, midpoint: 50, feather: 60 },
-    dust: { enabled: true, spots: [] },
+    dust: {
+      enabled: true,
+      spots: [],
+      ai: {
+        enabled: false, id: '', width: 0, height: 0, preview_width: 0, preview_height: 0,
+        mirror: false, count: 0, pixels: 0, sensitivity: 1, mode: 'auto',
+        categories: ['dust', 'fibers', 'scratches', 'patches'], runtime: '', provider: '',
+        engine: 'PURE Neg + film-dust + FibreNet', by_kind: {}, stats: {},
+      },
+    },
   };
 
   function defaultFxJs() {
@@ -1311,7 +1328,160 @@
     if (dsv) dsv.textContent = String(Math.round(state.fxDustSens));
     $$('#dust-mode-seg button').forEach((b) => b.classList.toggle('active', b.dataset.dustMode === state.fxDustMode));
 
+    syncAiDustUi(fx);
     refreshTargetUi(count);
+  }
+
+  const AI_STAGE_KEYS = {
+    download: '正在下载组件…',
+    extract: '正在解压组件…',
+    probe: '正在自检模型…',
+    prepare: '正在准备全分辨率图像…',
+    model: '正在生成纤维概率图…',
+    detect: '正在检测并修补瑕疵…',
+    done: '完成',
+    error: '失败',
+  };
+  const AI_KIND_KEYS = {
+    dust: '灰尘点', soft: '软尘', speck: '小斑点',
+    'hair/fibre': '纤维 / 毛发', fibre: '纤维 / 毛发', fiber: '纤维 / 毛发',
+    scratch: '划痕', scratches: '划痕', patch: '亮色斑块', patches: '亮色斑块',
+  };
+
+  function aiStageLabel(stage) {
+    const key = AI_STAGE_KEYS[stage] || '准备中…';
+    return i18nT(key);
+  }
+
+  function syncAiControls() {
+    const s = $('#ai-dust-sens');
+    if (s) {
+      if (document.activeElement !== s) s.value = String(state.aiDustSens);
+      updateSliderFill(s);
+    }
+    const sv = $('#ai-dust-sens-val');
+    if (sv) sv.textContent = `${Math.round(state.aiDustSens)}%`;
+    $$('#ai-dust-mode-seg button').forEach((b) => {
+      b.classList.toggle('active', b.dataset.aiMode === state.aiDustMode);
+    });
+    $$('.ai-cat').forEach((cb) => { cb.checked = state.aiDustCats.includes(cb.value); });
+  }
+
+  function syncAiDustUi(fxOpt) {
+    const fx = fxOpt || getFx();
+    syncAiControls();
+    const dust = fx.dust || {};
+    const ai = (dust.ai && typeof dust.ai === 'object') ? dust.ai : {};
+    const info = state.aiDust || { supported: true, installed: false, provider: '', model_format: '', runtime: '' };
+    const job = (info.job && typeof info.job === 'object') ? info.job : (state.aiJob || {});
+    const has = !!state.file;
+    const busy = !!state.editBusy || !!state.actionBusy || !!state.aiBusy;
+    const running = !!job.running;
+    const installed = !!info.installed;
+    const supported = info.supported !== false;
+    const pct = clamp(Number(job.percent) || 0, 0, 100);
+
+    const stateEl = $('#ai-dust-state');
+    if (stateEl) {
+      let key = '未安装（首次约 86 MB）';
+      if (!supported) key = '当前平台暂不支持';
+      else if (running) key = AI_STAGE_KEYS[job.stage] || '准备中…';
+      else if (installed) key = '已安装';
+      stateEl.textContent = i18nT(key);
+    }
+    const verEl = $('#ai-dust-version');
+    if (verEl) {
+      verEl.textContent = installed ? String(info.installed_release || info.revision || '—') : '—';
+    }
+    const updEl = $('#ai-dust-update');
+    if (updEl) {
+      if (!supported) updEl.textContent = i18nT('当前平台暂不支持');
+      else if (!installed) updEl.textContent = i18nT('安装后自动检查');
+      else if (info.last_check_error) updEl.textContent = i18nT('检查失败：{0}', String(info.last_check_error));
+      else if (info.update_available) updEl.textContent = i18nT('发现新版本：{0}', String(info.latest_release || ''));
+      else if (info.update_checked_at) updEl.textContent = i18nT('已是最新（{0}）', String(info.update_checked_at));
+      else updEl.textContent = i18nT('每次启动自动检查');
+    }
+    const engEl = $('#ai-dust-engine');
+    if (engEl) {
+      if (installed) {
+        const provMap = { directml: 'DirectML', cpu: 'CPU', cuda: 'CUDA', coreml: 'CoreML' };
+        const rawProv = String(info.provider || '').toLowerCase();
+        const prov = provMap[rawProv] || (info.provider ? String(info.provider) : '—');
+        const fmt = String(info.model_format || info.runtime || '').toUpperCase();
+        engEl.textContent = fmt ? `${prov} · ${fmt}` : prov;
+      } else {
+        engEl.textContent = '—';
+      }
+    }
+    const hint = $('#ai-dust-install-hint');
+    if (hint) hint.hidden = installed;
+    const installBtn = $('#btn-ai-install');
+    if (installBtn) {
+      installBtn.hidden = installed || running || !supported;
+      installBtn.disabled = !has || busy || running;
+    }
+    const reBtn = $('#btn-ai-reinstall');
+    if (reBtn) {
+      reBtn.hidden = !installed || running;
+      reBtn.disabled = !has || busy || running;
+    }
+    const checkBtn = $('#btn-ai-check');
+    if (checkBtn) {
+      checkBtn.hidden = !installed || !supported || running;
+      checkBtn.disabled = busy || running;
+    }
+    const updateBtn = $('#btn-ai-update');
+    if (updateBtn) {
+      updateBtn.hidden = !installed || !supported || running || !info.update_available;
+      updateBtn.disabled = busy || running;
+    }
+    const detectBtn = $('#btn-ai-detect');
+    if (detectBtn) detectBtn.disabled = !has || busy || running || !installed || !supported;
+    const clearBtn = $('#btn-ai-clear');
+    if (clearBtn) clearBtn.disabled = !has || busy || running || (!ai.id && !ai.enabled);
+    const en = $('#ai-dust-enabled');
+    if (en) {
+      en.checked = !!ai.enabled;
+      en.disabled = !has || busy || running || !ai.id || !(Number(ai.pixels) > 0);
+    }
+    const wrap = $('#ai-dust-progress-wrap');
+    const showBar = running || (!running && job.stage === 'error' && !!job.error);
+    if (wrap) wrap.hidden = !showBar;
+    if (showBar) {
+      const fill = $('#ai-dust-progress-fill');
+      if (fill) fill.style.width = `${pct.toFixed(1)}%`;
+      const ptxt = $('#ai-dust-progress-text');
+      if (ptxt) {
+        ptxt.textContent = running
+          ? `${aiStageLabel(job.stage)} ${Math.round(pct)}%`
+          : i18nT('失败：{0}', String(job.error || ''));
+      }
+    }
+    const sumEl = $('#ai-dust-summary');
+    if (sumEl) {
+      const count = Number(ai.count) || 0;
+      const pixels = Number(ai.pixels) || 0;
+      if (!ai.id) sumEl.textContent = i18nT('未运行');
+      else if (!(pixels > 0)) sumEl.textContent = i18nT('未发现明显瑕疵');
+      else if (ai.enabled) sumEl.textContent = i18nT('已修复 {0} 处 / {1} 像素', count, pixels);
+      else sumEl.textContent = i18nT('已暂停（{0} 处 / {1} 像素）', count, pixels);
+    }
+    const detailEl = $('#ai-dust-detail');
+    if (detailEl) {
+      const bk = (ai.by_kind && typeof ai.by_kind === 'object') ? ai.by_kind : null;
+      const parts = [];
+      if (bk) {
+        Object.keys(bk).forEach((k) => {
+          const n = Number(bk[k]) || 0;
+          if (n > 0) {
+            const key = AI_KIND_KEYS[k] || AI_KIND_KEYS[String(k).toLowerCase()] || k;
+            parts.push(`${i18nT(key)} ${n}`);
+          }
+        });
+      }
+      detailEl.textContent = parts.length ? parts.join(' · ') : '—';
+    }
   }
 
   function refreshTargetUi(dustCount) {
@@ -1721,7 +1891,13 @@
     state.developMs = st.develop_ms || 0;
     state.recent = st.recent || [];
     state.examples = st.examples || [];
-    state.library = Array.isArray(st.library) ? st.library : [];
+    if (st.library) state.library = Array.isArray(st.library) ? st.library : [];
+    if (st.ai_dust && typeof st.ai_dust === 'object') {
+      state.aiDust = st.ai_dust;
+      state.aiJob = st.ai_dust.job || null;
+    } else if (!state.aiDust) {
+      state.aiDust = { supported: true, installed: false, provider: '', model_format: '', runtime: '', job: null };
+    }
     const prevActiveId = state.activeId;
     state.activeId = st.active_id || null;
     if (prevActiveId !== state.activeId) resetEditTransientState();
@@ -4115,7 +4291,7 @@
 
   async function applyActionState(st, opts = {}) {
     if (!st) return;
-    const msg = st.toast;
+    const msg = st.toast ? i18nT(st.toast) : '';
     applyServerState(st, { sync: true, keepStatus: opts.keepStatus !== false });
     if (opts.toast !== false && msg) toast(msg, opts.toastType || 'ok', 2600);
   }
@@ -5333,6 +5509,7 @@
         drawDensityCurves();
         updateStageInfo();
         updateStatusRight();
+        syncAiDustUi();
       } catch (e) { /* 初始化前尚无画布数据 */ }
     });
     $('#btn-save3f')?.addEventListener('click', runSave3f);
@@ -5598,6 +5775,176 @@
       const label = path.startsWith('mono.') ? '黑白胶片开关' : (path.startsWith('grain.') ? '胶片颗粒开关' : '暗角开关');
       scheduleDevelop(0, label);
     }));
+    function stopAiPolling() {
+      if (state.aiPollTimer) {
+        clearInterval(state.aiPollTimer);
+        state.aiPollTimer = null;
+      }
+    }
+
+    async function pollAiStatusOnce() {
+      try {
+        const info = await apiGet('/api/dust/ai/status');
+        if (info && typeof info === 'object') {
+          state.aiDust = info;
+          state.aiJob = info.job || null;
+          syncAiDustUi();
+          const job = info.job || {};
+          if (state.aiPollTimer && !job.running && !state.aiBusy) stopAiPolling();
+        }
+      } catch (e) { /* 轮询失败不打断当前操作 */ }
+    }
+
+    function startAiPolling() {
+      stopAiPolling();
+      state.aiPollTimer = setInterval(() => { pollAiStatusOnce(); }, 450);
+    }
+
+    async function runAiComponentAction(endpoint, payload, startMsg, failMsg) {
+      if (!state.file || state.aiBusy || state.editBusy || state.actionBusy) return;
+      try {
+        if (state.cropPending || state.cropResetPending || state.cropBusy) await settlePendingCrop();
+        await flushDevelopNow();
+      } catch (e) { /* 继续组件操作，组件安装/更新不依赖当前显影结果 */ }
+      state.aiBusy = true;
+      state.actionBusy = true;
+      syncAiDustUi();
+      renderEditPanels();
+      setStatus(startMsg, 'busy');
+      startAiPolling();
+      try {
+        const st = await apiPost(endpoint, payload);
+        state.aiBusy = false;
+        state.actionBusy = false;
+        await applyActionState(st, { toast: true, toastType: 'ok' });
+      } catch (err) {
+        toast(err.message || failMsg, 'error', 5600);
+        flashError(failMsg);
+        await pollAiStatusOnce();
+      } finally {
+        state.aiBusy = false;
+        state.actionBusy = false;
+        stopAiPolling();
+        await pollAiStatusOnce();
+        syncAiDustUi();
+        renderEditPanels();
+        setStatus('就绪', 'idle');
+      }
+    }
+
+    async function runAiInstall(force = false) {
+      await runAiComponentAction(
+        '/api/dust/ai/install',
+        { force: !!force },
+        force ? '正在修复 / 重装 AI 强力除尘组件…' : '正在安装 AI 强力除尘组件…',
+        force ? 'AI 强力除尘组件重装失败' : 'AI 强力除尘组件安装失败',
+      );
+    }
+
+    async function runAiUpdate() {
+      await runAiComponentAction(
+        '/api/dust/ai/update',
+        {},
+        '正在更新 AI 强力除尘组件…',
+        'AI 强力除尘组件更新失败',
+      );
+    }
+
+    async function runAiCheckUpdate() {
+      if (state.aiBusy || state.editBusy || state.actionBusy) return;
+      state.aiBusy = true;
+      state.actionBusy = true;
+      syncAiDustUi();
+      setStatus('正在检查 AI 组件更新…', 'busy');
+      try {
+        const st = await apiPost('/api/dust/ai/check-update', { force: true });
+        await applyActionState(st, { toast: true, toastType: 'ok' });
+        const errText = st && st.ai_dust ? st.ai_dust.last_check_error : '';
+        if (errText) toast(`检查更新失败：${errText}`, 'error', 5600);
+      } catch (err) {
+        toast(err.message || '检查更新失败', 'error', 5600);
+      } finally {
+        state.aiBusy = false;
+        state.actionBusy = false;
+        await pollAiStatusOnce();
+        syncAiDustUi();
+        renderEditPanels();
+        setStatus('就绪', 'idle');
+      }
+    }
+
+    async function runAiDetect() {
+      if (!state.file || state.aiBusy || state.editBusy || state.actionBusy) return;
+      const cats = $$('.ai-cat:checked').map((cb) => cb.value);
+      if (!cats.length) {
+        toast('请至少选择一种 AI 除尘识别类型', 'warn', 2600);
+        return;
+      }
+      state.aiBusy = true;
+      syncAiDustUi();
+      renderEditPanels();
+      setStatus('AI 强力除尘检测中…', 'busy');
+      startAiPolling();
+      try {
+        const st = await runEditAction(
+          () => apiPost('/api/dust/ai/detect', {
+            sensitivity: state.aiDustSens / 100,
+            mode: state.aiDustMode,
+            categories: cats,
+          }),
+          'AI 强力除尘失败',
+          { toast: true },
+        );
+        if (!st) await pollAiStatusOnce();
+      } finally {
+        state.aiBusy = false;
+        stopAiPolling();
+        await pollAiStatusOnce();
+        syncAiDustUi();
+        renderEditPanels();
+        setStatus('就绪', 'idle');
+      }
+    }
+
+    $('#ai-dust-sens')?.addEventListener('input', (e) => {
+      state.aiDustSens = clamp(parseInt(e.target.value, 10) || 100, 50, 200);
+      updateSliderFill(e.target);
+      const v = $('#ai-dust-sens-val');
+      if (v) v.textContent = `${state.aiDustSens}%`;
+    });
+    $$('#ai-dust-mode-seg button').forEach((b) => b.addEventListener('click', () => {
+      state.aiDustMode = b.dataset.aiMode || 'auto';
+      syncAiControls();
+    }));
+    $$('.ai-cat').forEach((cb) => cb.addEventListener('change', () => {
+      state.aiDustCats = $$('.ai-cat:checked').map((x) => x.value);
+    }));
+    $('#ai-dust-enabled')?.addEventListener('change', (e) => {
+      if (!state.file) return;
+      fxSetPath('dust.ai.enabled', !!e.target.checked);
+      syncFxControls();
+      scheduleDevelop(0, 'AI 强力除尘开关');
+    });
+    $('#btn-ai-install')?.addEventListener('click', () => { runAiInstall(false); });
+    $('#btn-ai-reinstall')?.addEventListener('click', () => { runAiInstall(true); });
+    $('#btn-ai-update')?.addEventListener('click', () => { runAiUpdate(); });
+    $('#btn-ai-check')?.addEventListener('click', () => { runAiCheckUpdate(); });
+    setInterval(() => {
+      if (!state.aiPollTimer && !state.aiBusy && document.visibilityState !== 'hidden') pollAiStatusOnce();
+    }, 10000);
+    setTimeout(() => {
+      if (!state.aiPollTimer && !state.aiBusy) pollAiStatusOnce();
+    }, 3500);
+    window.addEventListener('focus', () => {
+      if (!state.aiPollTimer && !state.aiBusy) pollAiStatusOnce();
+    });
+    $('#btn-ai-detect')?.addEventListener('click', () => { runAiDetect(); });
+    $('#btn-ai-clear')?.addEventListener('click', async () => {
+      if (!state.file || state.editBusy || state.actionBusy || state.aiBusy) return;
+      setStatus('清除 AI 强力除尘…', 'busy');
+      await runEditAction(() => apiPost('/api/dust/ai/clear', {}), '清除 AI 除尘失败', { toast: true });
+      setStatus('就绪', 'idle');
+    });
     $('#fx-dust-sens')?.addEventListener('input', (e) => {
       state.fxDustSens = clamp(parseInt(e.target.value, 10) || 50, 1, 100);
       updateSliderFill(e.target);

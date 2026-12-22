@@ -6,7 +6,7 @@ from typing import Any
 
 import numpy as np
 
-from . import effects, geometry, retouch
+from . import ai_dust, effects, geometry, retouch
 
 
 def default_flexedit() -> dict[str, Any]:
@@ -50,16 +50,27 @@ def heal_of(settings_list: dict[str, Any] | None) -> dict[str, Any]:
     return get_flexedit(settings_list)["heal"]
 
 
-def apply_all(arr: np.ndarray, settings_list: dict[str, Any] | None) -> np.ndarray:
+def apply_all(arr: np.ndarray, settings_list: dict[str, Any] | None,
+              mask_loader: Any = None) -> np.ndarray:
     """在打包后的图像上应用几何变换（拉直→透视→裁剪）与修复笔。
 
     调用前显影 / 去色罩 / 镜像已经完成，因此坐标与界面所见完全一致。
+    ``mask_loader(ai, settings_list)`` 返回 AI 强力除尘增量（可选）。
     """
     if arr is None or not isinstance(settings_list, dict):
         return arr
     flex = get_flexedit(settings_list)
     fx = flex.get("effects") or effects.default_effects()
-    out = effects.apply_lens(arr, fx.get("lens") or {})
+    out = arr
+    ai = ((fx.get("dust") or {}).get("ai") or {})
+    if ai.get("enabled") and ai.get("id") and mask_loader is not None:
+        try:
+            data = mask_loader(ai, settings_list)
+        except Exception:  # noqa: BLE001 — 增量缺失时保留原图，不阻断其他调整
+            data = None
+        if data:
+            out = ai_dust.apply_delta(out, data, ai, flip=bool(data.get("flip")))
+    out = effects.apply_lens(out, fx.get("lens") or {})
     out = geometry.apply_geometry(out, flex["geometry"])
     heal = flex.get("heal") or {}
     if heal.get("enabled", True) and heal.get("strokes"):

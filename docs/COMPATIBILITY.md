@@ -48,7 +48,7 @@
 | USM（Amount / Radius / DarkLimit / NoiseLimit / ColorNoiseRadius） | ✅ 有依据（v1.3.0 修正） | 核 `exp(-(x/sigma)^2)`（`sigma=radius/10`，`x=-4..4`，tap>1000，不足 3 抽头退化为 -1..1）、`CalcAmountTab` 两段二次曲线、`NoiseTab`、CCIR601 亮度；分块卷积带 halo；彩色降噪按 `ColorNoiseRadius` |
 | RGB→Gray | ✅ 有依据（v1.3.0） | `0.2125R + 0.7154G + 0.0721B` |
 | 自动色阶 | ⚠️ 近似 | 默认 0.5% / 99.5% 百分位，64 的倍数；负片/黑白负片有对称处理；原软件策略未知 |
-| 灰尘/划痕自动修复（`ApplyDust`） | ❌ 未实现 | 字段保留，不产生效果 |
+| 灰尘/划痕自动修复（`ApplyDust`） | ❌ 字段层不写回 | 原 3F 字段保留、不产生效果；本软件另提供启发式智能除尘与可选 AI 强力除尘（结果存于 `FlexEdit` 非破坏栈，不写回原字段） |
 | 位深打包 8/16-bit（14-bit 左移 2 位并复制高 2 位） | ✅ 有依据 | 灰度 Mode 2/3/5 输出 2D；Mode 3 为阈值线稿 |
 | 与 FlexColor 成片逐像素一致 | ⚠️ 接近但不保证 | 真实 Flextight X5 3F 回归：同一原片经新管线显影后与文件内 IFD1 比较，`with_usm=True` 时平均差异 0.00785 灰阶、p95=0；其他 ICC / 自动色阶 / 近似项仍可能带来差异 |
 
@@ -71,7 +71,7 @@
 | TIFF 另存 3F | ❌ 按设计拒绝 | API 报错、界面禁用；可导出 TIFF/JPEG/PNG |
 | 同卷设置保存 / 套用 / 删除 | ✅ 独立实现 | 用户数据目录 `out/density_rolls.json`；同名覆盖 |
 | 外部 3D LUT（`.cube` 等）自动载入 | ❌ 未实现 | 通过导出 ARRI LogC3 / Cineon10 中间片交给外部 Resolve/Premiere 套 LUT；软件内如实标注边界 |
-| 自动除尘 / 去划痕 | ❌ 未实现 | 评论中“抓帧后外部软件除尘”的步骤仍需外部工具 |
+| 自动除尘 / 去划痕 | ✅ 本地启发式 + 可选 AI 组件 | 特效面板内置本地启发式检测；另提供「AI 强力除尘」组件（PURE Neg + film-dust + FibreNet，安装包内置离线版，解压约 210 MB，首次启动释放后无需联网，Windows/Linux ONNX/DirectML，macOS CoreML，仍支持上游自动更新），检出灰尘、纤维/毛发、划痕与亮色斑块并写入非破坏增量栈，可开关 / 清除 / 撤销，预览与导出自动复用 |
 | 与 NamiColor 3.0 / Resolve 成片逐像素一致 | ❌ 不保证 | 相同数学框架下的独立实现；输入色域、矩阵、自动策略与输出编码可能带来差异 |
 | 与笔记操作流程对齐 | ✅ 有依据 | 片基露出、95/685、先对齐后 Fit、B 层黑位、电影卷饱和度后置、sRGB 发灰问题均在界面/帮助中体现 |
 
@@ -110,7 +110,7 @@
 | 图库与批量任务 | ✅ | 图库条目 id=`sha1(normcase resolved path)[:12]`；文件夹递归导入上限 5000；移除/清空只改索引不删源文件；批量导出重名自动加 `_2`、`_3` 不覆盖；批量任务串行执行，期间可经无锁 `/api/progress` 查询进度 |
 | 并发 | ✅ | `ThreadingHTTPServer` + `RLock`，操作串行；没有多用户/多会话隔离 |
 | 超大 3F（>1 亿像素）的内存占用 | ⚠️ | 交互打开只取轻量预览（IFD2 / IFD0 抽样），不载入整幅 raw；导出/另存 3F 时才懒加载整幅 raw 并缓存（uint16，2 字节/样本），1.2 亿像素约 0.7 GB，全分辨率显影/导出可能另占数 GB 内存 |
-| Windows / macOS / Linux | ✅ | 模拟器、3F、显影、Web、CLI 全平台；macOS 提供 arm64 / x64 原生 `.app` / `.dmg` / `.zip` 安装包（macOS 4.8.13.11 由 `Build macOS` 构建并随 Release 发布，最低 macOS 11.0；Windows 4.8.9.1.12 随 Release 发布）：`fcr/desktop.py` 使用 `~/Library/Application Support/FlexColor Reborn` 与 POSIX 文件锁，`fcr/dialogs.py` 用 `osascript` 原生多选文件/文件夹，系统主题读取 `defaults read -g AppleInterfaceStyle`，快捷键 ⌘O/⌘S/⌘E；ad-hoc 签名，首次打开需右键打开或移除 quarantine；`win_scsi.py` 实机 SCSI 传输仅 Windows |
+| Windows / macOS / Linux | ✅ | 模拟器、3F、显影、Web、CLI 全平台；macOS 提供 arm64 / x64 原生 `.app` / `.dmg` / `.zip` 安装包（macOS 4.8.13.14 / Windows 4.8.9.1.15 为当前 GitHub 最新 Release `v4.8.13.14` 对应版本，Windows 与 macOS 双架构均已构建发布；核心程序最低 macOS 11.0，内置 AI 组件（Node.js 24）要求 macOS 13.5+）：`fcr/desktop.py` 使用 `~/Library/Application Support/FlexColor Reborn` 与 POSIX 文件锁，`fcr/dialogs.py` 用 `osascript` 原生多选文件/文件夹，系统主题读取 `defaults read -g AppleInterfaceStyle`，快捷键 ⌘O/⌘S/⌘E；ad-hoc 签名，首次打开需右键打开或移除 quarantine；`win_scsi.py` 实机 SCSI 传输仅 Windows |
 | 在 Windows 上以中文路径工作 | ✅ | 全链路 `pathlib` + UTF-8；实测中文与含空格路径正常 |
 
 ## 5. 已实测环境与结果
@@ -122,7 +122,20 @@
 - **CLI 冒烟**：`info`、`develop`（16-bit TIFF、JPEG、PNG）、`make3f`、`scan --simulate chart`、`firmware --plan`、`doctor` 全部通过。
 - **内置示例**：`examples/demo_848.fff` 为 2244×1683 · 950 dpi · 6×4.5 · take 3 · 24.97 MB（26,183,813 B），由 `assets/demo_scene.jpg` 模拟扫描生成。
 
-### 5.3 macOS 4.8.13.11 / Windows 4.8.9.1.12 验证（当前）
+### 5.4 macOS 4.8.13.14 / Windows 4.8.9.1.15 验证（当前）
+
+- **平台版本号**：`version_for_platform("win32") == "4.8.9.1.15"`、`version_for_platform("darwin") == "4.8.13.14"`；`fcr.__version__`、界面页脚 / 关于框、CLI、API、Windows PE 资源与安装包一致。已随 GitHub Release `v4.8.13.14` 发布，旧 Release `v4.8.13.11` 与历史归档保留。
+- **内置离线 AI 三件套**：`tools/prepare_ai_bundle.py` 将 `film-dust`（MIT）、`PURE Neg`（FibreNet，MIT）与 `OpenRevelare Models` 官方 `pureneg-cbcc9fc825ba-v1` 运行时（模型宿主 GPL-3.0）按官方清单大小与 SHA-256 校验、解压并运行真实适配器自检，生成 269 个文件 / 210,038,197 B 的 `components/` 预打包目录。`build_windows_installer.py` 与 `build_portable.py` 默认以 `seed/components` 打进 PyInstaller（`--no-bundle-ai` 可关闭；旧 pyi 产物缺组件时自动重建），`build_macos.py` 提供 `--bundle-ai` 开关。组件不进入源码仓库与 Git 历史。
+- **首次启动释放**：`fcr/desktop.py::_seed_bundled_components` 在全新数据目录释放组件本体与 active 指针，采用临时目录 + `os.replace` 原子落盘；旧指针版本较低时升级到内置版本，用户已更新到更高版本时保持不动，指针目标缺失时回退内置版本，拒绝越界 `dir` 指针。安装版、单文件便携版与文件夹便携版均复用该路径。
+- **自动更新与推理**：保留启动 1.5 s 后检查 / 运行中每 6 小时 / 手动 `POST /api/dust/ai/check-update` 与 `/api/dust/ai/update`；更新需 GitHub Releases API 的 SHA-256 摘要，在 `components/.install-*` 暂存并通过 64×64 合成 TIFF 的 Node / PURE Neg 适配器探测后原子切换 `pureneg-active-<平台>.json`，失败保留当前版本；`FCR_PURENEG_AUTO_UPDATE=0` 可关闭后台检查。检测输出全分辨率稀疏增量与预览增量，存于 `dust_masks/<24位hex>.npz`，供预览 / 实时预览 / 导出 / 16-bit 导出与镜像复用。
+- **界面与 8 语言**：AI 面板显示组件状态、已装版本、更新状态、推理后端，提供修复重装 / 更新 / 检查更新 / 清除、灵敏度、极性、四类瑕疵、启用开关、检测并修复、进度条与结果分类；许可与安装提示更新为「安装包内置、离线可用、仍可自动更新」，7 个目标语言同步替换，八语言各 1409 条。
+- **测试**：`pytest tests -q` → **160 passed, 2 skipped, 26 subtests passed**；`tests/test_ai_dust_v481313.py` 共 17 tests（新增内置组件首次释放 / 升级 / 保留更高版本 / 缺失回退 / 越界指针拒绝）；`tools/ui_smoke.py` → **87 / 87 通过**（AI 面板显示 `pureneg-cbcc9fc825ba-v1`、DirectML · ONNX、新许可文案、`overflowX=0`，截图 `08b_fx_ai.png`），无未捕获 JS 异常；`node --check`（app.js / i18n.js / i18n-data.js）与 `python -m compileall -q fcr tests tools` 通过。
+- **真实离线 E2E**：静默安装 4.8.9.1.15 后，以全新数据目录分别运行安装版、单文件便携版、文件夹便携版：均自动释放 269 个文件、`/api/dust/ai/status` 返回 `installed=true` / `installed_release=pureneg-cbcc9fc825ba-v1` / `provider=directml` / `model_format=onnx`；在 `FCR_PURENEG_AUTO_UPDATE=0` 离线条件下 `POST /api/dust/ai/detect` 三路全部成功检出并修复 **51 处 / 32,386 像素**；卸载后应用目录与 HKCU 卸载项清理干净。
+- **Windows 发布产物（4.8.9.1.15）**：
+  - `FlexColor_Reborn_Setup_v4.8.9.1.15.exe`（约 173 MB）、`FlexColor_Reborn_Portable_v4.8.9.1.15.exe`（约 173 MB）、`FlexColor_Reborn_Portable_v4.8.9.1.15.zip`（约 173 MB）；SHA-256 见 Release 附件 `SHA256SUMS.txt`。
+- **macOS 发布产物（4.8.13.14）**：`Build macOS` 工作流在 `macos-latest`（arm64）与 `macos-15-intel`（x64）上以 `--bundle-ai` 构建 `.dmg` / `.zip`，执行 ad-hoc 签名、无头冒烟与首次启动内置组件释放检查（`/api/dust/ai/status` 为 `installed=true` / `pureneg-cbcc9fc825ba-v1`）；校验值见 `SHA256SUMS_macOS_arm64.txt` / `SHA256SUMS_macOS_x64.txt`。主程序最低 macOS 11.0，内置 AI 运行时要求 macOS 13.5+。
+
+### 5.3 macOS 4.8.13.11 / Windows 4.8.9.1.12 验证（历史）
 
 - **平台版本号**：`version_for_platform("win32") == "4.8.9.1.12"`、`version_for_platform("darwin") == "4.8.13.11"`；`fcr.__version__`、界面页脚 / 关于框、CLI、API、Windows PE 资源与安装包一致。
 - **Bug 修复回归**：灰度图 + 非中性胶片特效维度契约、虚拟副本批量恢复 `library_id`、非当前历史追加截断 redo、显影 / 裁剪防抖在切换 / 导入 / 批量 / 导出 / 历史操作前结算、显影请求序号中止旧响应、密度操作串行队列、非法数值参数返回 400、批量导出 JPEG bits 汇总为 8、TIFF 禁止另存 3F、14-bit Highlight 越界。

@@ -3824,3 +3824,14 @@ html[data-theme="dark"] .hsl-band.active {
   color: #ffffff;
 }
 html[data-theme="dark"] .note-card { background: #2e2b20; border-color: #5b5134; color: #d8d2bd; }
+
+/* ===== AI 强力除尘（PURE Neg + film-dust + FibreNet） ===== */
+.ai-checks { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 6px; }
+.ai-checks .chk { margin: 0; }
+.ai-progress { margin: 6px 0 5px; padding: 5px 6px; border: 1px solid #a8a8a8; background: #f2f2f2; }
+.ai-progress-track { height: 10px; border: 1px solid #8c8c8c; background: #ffffff; overflow: hidden; }
+.ai-progress-fill { height: 100%; width: 0%; background: #3a7dbb; transition: width 0.18s linear; }
+.ai-progress-text { margin-top: 3px; font-size: 11px; color: #333333; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html[data-theme="dark"] .ai-progress { background: #242424; border-color: #4a4a4a; }
+html[data-theme="dark"] .ai-progress-track { background: #191919; border-color: #4d4d4d; }
+html[data-theme="dark"] .ai-progress-text { color: #d0d0d0; }

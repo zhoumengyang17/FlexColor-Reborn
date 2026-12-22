@@ -48,7 +48,45 @@ The Windows release executables bundle a Python runtime built with PyInstaller;
 their corresponding source is this repository. For dependency license texts,
 refer to each project's distribution.
 
-## 3. Demo and visual assets
+## 3. Bundled AI dust-removal components (offline installer payload)
+
+The **AI Deep Dust Removal** feature ships all three open-source implementations
+inside the Windows installer and portable archives and the macOS release `.app`
+(`seed/components`; 269 files and about 210 MB extracted for Windows x64, with
+platform-specific Node.js / CoreML runtime assets for macOS) so it works fully
+offline and remains usable even if the upstream repository becomes unavailable. On first launch the application
+copies the bundled component and its `pureneg-active-<platform>.json` pointer
+into the writable user data `components/` directory. The component binaries are
+not tracked in this source repository or its Git history; licence texts and
+third-party notices are preserved in the bundled `components/` directory and in
+this document.
+
+The bundled baseline is the official component release
+`Toshihiko-Lin/openrevelare-models` `pureneg-cbcc9fc825ba-v1` (PURE Neg revision
+`cbcc9fc825ba9aaf12304c7e9524643995faf4dd`). Upstream auto-updates remain
+enabled: the app checks for updates at startup (1.5 s delay), every 6 hours
+while running, and on manual request. Each update requires the SHA-256 asset
+digests published in the GitHub Releases API (a Gitee mirror may serve downloads,
+but without matching GitHub digests the update is rejected), is extracted into
+an isolated staging directory, passes adapter/model self-tests, and only then
+atomically switches the active pointer. If anything fails, the currently
+working (bundled or previously updated) component remains active. Build scripts
+can re-create the offline bundle with `tools/prepare_ai_bundle.py`; building
+an installer without the bundle requires `--no-bundle-ai` explicitly.
+
+| Upstream component | Role | License / notice |
+| --- | --- | --- |
+| [film-dust](https://github.com/magholmes/film-dust) by Magnus Holmes | Dust/fibre detection and real pixel-artifact repair engine (embedded in PURE Neg) | MIT |
+| [PURE Neg](https://github.com/easonzhangbin/PURENeg) (adapted in [Toshihiko-Lin/PURENeg](https://github.com/Toshihiko-Lin/PURENeg)) | Fibre tracking, scratch/soft-dust review, scene/structure protection, FibreNet model | MIT |
+| [OpenRevelare Models](https://github.com/Toshihiko-Lin/openrevelare-models) `pureneg-<revision>-vN` releases (baseline `pureneg-cbcc9fc825ba-v1`) | Cross-platform runtime packages: `pureneg-model-host` (Windows/Linux x64, ONNX/DirectML or CPU) and `image-codec` (macOS arm64/x64, CoreML) | Model host: GPL-3.0 |
+| Node.js `v24.14.1`, ONNX Runtime, .NET and other bundled dependencies | Execution runtime distributed inside the upstream component archives | Respective licenses and notices shipped in the archives |
+
+The application talks to the component through process boundaries
+(command-line/JSON over stdio) and does not copy the GPL-3.0 host code into
+this repository. Deep-WB (not used by this feature) has a separate
+CC BY-NC-SA 4.0 license and is not included.
+
+## 4. Demo and visual assets
 
 - `assets/demo_scene.jpg`, `examples/demo_848.fff`, the application icon
   (`assets/flexcolor_reborn.ico`, `assets/icon_256.png`, `fcr/web/favicon.ico`),
@@ -56,7 +94,7 @@ refer to each project's distribution.
 - Screenshots under `assets/screenshots/` were captured from this project and
   were sanitized to remove local machine paths before publication.
 
-## 4. Trademarks and no warranty
+## 5. Trademarks and no warranty
 
 Nothing in this repository grants rights to Hasselblad/Imacon trademarks,
 proprietary file samples, firmware, or original software resources. The software

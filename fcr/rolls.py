@@ -69,7 +69,7 @@ def save_roll_preset(root: str | Path, name: str, correction: dict[str, Any],
     }
     if isinstance(effects, dict):
         fx = FX.normalize_effects(effects)
-        fx["dust"] = {"enabled": True, "spots": []}  # 逐张除尘结果不跟随同卷继承
+        fx["dust"] = {"enabled": True, "spots": [], "ai": FX.default_ai_dust()}  # 逐张除尘结果不跟随同卷继承
         entry["effects"] = fx
     rolls = [r for r in rolls if r.get("name") != clean]
     rolls.insert(0, entry)
@@ -121,7 +121,7 @@ def apply_roll_preset(settings_list: dict[str, Any], roll: dict[str, Any]) -> di
         from . import edits
         flex = edits.get_flexedit(sl)
         fx = FX.normalize_effects(roll_fx)
-        fx["dust"] = {"enabled": True, "spots": []}
+        fx["dust"] = {"enabled": True, "spots": [], "ai": FX.default_ai_dust()}
         flex["effects"] = fx
         sl = edits.set_flexedit(sl, flex)
     return sl

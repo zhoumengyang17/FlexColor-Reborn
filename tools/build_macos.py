@@ -36,6 +36,9 @@ BUNDLE_ID = "io.github.zhoumengyang17.flexcolor-reborn"
 # 与 .github/workflows/build-macos.yml 中 NumPy wheel 的最低平台标签保持一致：
 # arm64 使用 macosx_11_0_arm64，x64 使用 macosx_10_13_x86_64（整体声明 11.0）。
 MIN_MACOS = "11.0"
+# 可选内置 AI 除尘组件使用官方 Node.js 24 运行时；Node 24 预编译 macOS 二进制要求 macOS 13.5+。
+# 主程序仍支持 macOS 11.0，仅内置 AI 运行时部分允许到 13.5；未内置（在线安装）时无此限制。
+AI_COMPONENTS_MIN_MACOS = "13.5"
 
 sys.path.insert(0, str(ROOT))
 from fcr import __version__  # noqa: E402
@@ -113,22 +116,32 @@ def verify_bundle_min_macos(app: Path) -> None:
     if declared != MIN_MACOS:
         raise SystemExit(f"Info.plist 最低系统版本异常：{declared!r}（应为 {MIN_MACOS}）")
     ceiling = _ver_tuple(MIN_MACOS)
+    ai_ceiling = _ver_tuple(AI_COMPONENTS_MIN_MACOS)
     checked = 0
+    ai_checked = 0
     missing: list[str] = []
     bad: list[tuple[str, list[str]]] = []
+    bad_ai: list[tuple[str, list[str]]] = []
     for path in sorted(app.rglob("*")):
         if path.is_symlink() or not path.is_file() or not _is_macho(path):
             continue
-        checked += 1
+        rel = str(path.relative_to(app)).replace("\\", "/")
+        in_ai_runtime = "/seed/components/" in f"/{rel}/"
+        if in_ai_runtime:
+            ai_checked += 1
+        else:
+            checked += 1
         out = subprocess.run(
             ["otool", "-l", str(path)], capture_output=True, text=True, check=True,
         ).stdout
         versions = parse_otool_min_versions(out)
-        rel = str(path.relative_to(app))
         if not versions:
             missing.append(rel)
             continue
-        if any(_ver_cmp(_ver_tuple(v), ceiling) > 0 for v in versions):
+        if in_ai_runtime:
+            if any(_ver_cmp(_ver_tuple(v), ai_ceiling) > 0 for v in versions):
+                bad_ai.append((rel, versions))
+        elif any(_ver_cmp(_ver_tuple(v), ceiling) > 0 for v in versions):
             bad.append((rel, versions))
     if missing:
         raise SystemExit("无法读取以下 Mach-O 的最低 macOS 版本：\n  " + "\n  ".join(missing[:20]))
@@ -138,7 +151,15 @@ def verify_bundle_min_macos(app: Path) -> None:
             f"以下 Mach-O 的最低 macOS 版本高于 Info.plist 声明值 {MIN_MACOS}：\n{details}\n"
             "请检查 NumPy 是否安装了面向更低部署目标的 macOS wheel。"
         )
-    print(f"最低系统版本检查通过：{checked} 个 Mach-O 均 <= macOS {MIN_MACOS}")
+    if bad_ai:
+        details = "\n".join(f"  {rel}: {', '.join(vs)}" for rel, vs in bad_ai[:20])
+        raise SystemExit(
+            f"以下内置 AI 组件 Mach-O 的最低 macOS 版本高于 {AI_COMPONENTS_MIN_MACOS}：\n{details}"
+        )
+    print(
+        f"最低系统版本检查通过：{checked} 个主程序 Mach-O 均 <= macOS {MIN_MACOS}；"
+        f"{ai_checked} 个内置 AI 运行时 Mach-O 均 <= macOS {AI_COMPONENTS_MIN_MACOS}"
+    )
 
 
 def detect_arch() -> str:
@@ -153,13 +174,16 @@ def detect_arch() -> str:
     raise SystemExit(f"无法识别的 macOS 架构：{platform.machine()}")
 
 
-def pyi_args(name: str, distpath: Path, workpath: Path, icon: Path | None) -> list[str]:
+def pyi_args(name: str, distpath: Path, workpath: Path, icon: Path | None,
+             bundle_components: Path | None = None) -> list[str]:
     data = [
         (ROOT / "fcr" / "web", "fcr/web"),
         (ROOT / "assets" / "demo_scene.jpg", "seed/assets"),
         (ROOT / "examples" / "demo_848.fff", "seed/examples"),
         (ROOT / "examples" / "demo_848.scan.json", "seed/examples"),
     ]
+    if bundle_components is not None:
+        data.append((bundle_components, "seed/components"))
     for src, _ in data:
         if not src.exists():
             raise SystemExit(f"缺少打包资源：{src}")
@@ -252,12 +276,13 @@ def main() -> int:
     ap.add_argument("--skip-dmg", action="store_true")
     ap.add_argument("--skip-zip", action="store_true")
     ap.add_argument("--no-sign", action="store_true", help="跳过 ad-hoc 签名（仅调试）")
+    ap.add_argument("--bundle-ai", action="store_true", help="把当前架构的 AI 除尘三件套离线组件打进 .app")
     ap.add_argument("--allow-non-macos", action="store_true", help=argparse.SUPPRESS)
     args = ap.parse_args()
     if sys.platform != "darwin" and not args.allow_non_macos:
         raise SystemExit("build_macos.py 只能在 macOS 上运行（macOS 产物必须由 macOS 构建）。")
-    if __version__ != "4.8.13.11":
-        raise SystemExit(f"macOS 版本号异常：{__version__!r}（应为 4.8.13.11）")
+    if __version__ != "4.8.13.14":
+        raise SystemExit(f"macOS 版本号异常：{__version__!r}（应为 4.8.13.14）")
 
     arch = args.arch or detect_arch()
     DIST.mkdir(parents=True, exist_ok=True)
@@ -273,7 +298,12 @@ def main() -> int:
     for p in (distpath, workpath):
         if p.exists():
             shutil.rmtree(p)
-    run(pyi_args(APP_NAME, distpath, workpath, icns))
+    bundle_components: Path | None = None
+    if args.bundle_ai:
+        sys.path.insert(0, str(ROOT / "tools"))
+        from prepare_ai_bundle import prepare_bundle  # noqa: PLC0415
+        bundle_components = prepare_bundle(verbose=True) / "components"
+    run(pyi_args(APP_NAME, distpath, workpath, icns, bundle_components))
 
     app = distpath / f"{APP_NAME}.app"
     if not app.is_dir():

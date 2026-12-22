@@ -816,16 +816,79 @@ class Runner:
             }))()""")
             self.check("曲线工具窗与左栏快捷按钮联动", tab_ui["channels"] == 4 and tab_ui["linked"], str(tab_ui))
             tabs_ok = {}
-            for t, shot in [('color', '07_color.png'), ('detail', '08_detail.png'), ('output', '09_output.png')]:
+            for t, shot in [('color', '07_color.png'), ('detail', '08_detail.png'),
+                            ('fx', '08b_fx_ai.png'), ('output', '09_output.png')]:
                 cdp.js(f"document.querySelector('.tabs .tab[data-tab=\"{t}\"]').click()")
                 self.wait_js(cdp, f"document.querySelector('[data-panel=\"{t}\"]').offsetHeight > 0")
                 tabs_ok[t] = cdp.js(f"document.querySelector('[data-panel=\"{t}\"]').offsetHeight > 0")
                 time.sleep(0.25)
                 self.shot(cdp, shot)
+
+            # AI 强力除尘面板：结构完整、控件默认值与安装状态一致（不联网、不触发下载）
+            cdp.js("document.querySelector('.tabs .tab[data-tab=\"fx\"]').click()")
+            self.wait_js(cdp, "document.querySelector('[data-panel=\"fx\"]').offsetHeight > 0")
+            cdp.js("document.querySelector('#grp-ai-dust').scrollIntoView({block:'center'})")
+            time.sleep(0.25)
+            self.shot(cdp, "08b_fx_ai.png")
+            ai_ui = cdp.js("""(() => {
+              const q = s => document.querySelector(s);
+              const grp = q('#grp-ai-dust');
+              const vis = el => !!(el && !el.hidden && el.offsetWidth > 0 && el.offsetHeight > 0);
+              return {
+                exists: !!grp,
+                panelVisible: vis(grp),
+                state: (q('#ai-dust-state') || {}).textContent?.trim() || '',
+                version: (q('#ai-dust-version') || {}).textContent?.trim() || '',
+                updateStatus: (q('#ai-dust-update') || {}).textContent?.trim() || '',
+                engine: (q('#ai-dust-engine') || {}).textContent?.trim() || '',
+                installBtn: vis(q('#btn-ai-install')),
+                reinstallBtn: vis(q('#btn-ai-reinstall')),
+                updateBtn: vis(q('#btn-ai-update')),
+                checkBtn: vis(q('#btn-ai-check')),
+                hintVisible: vis(q('#ai-dust-install-hint')),
+                detectDisabled: !!(q('#btn-ai-detect') || {}).disabled,
+                clearDisabled: !!(q('#btn-ai-clear') || {}).disabled,
+                enableDisabled: !!(q('#ai-dust-enabled') || {}).disabled,
+                summary: (q('#ai-dust-summary') || {}).textContent?.trim() || '',
+                detail: (q('#ai-dust-detail') || {}).textContent?.trim() || '',
+                cats: [...document.querySelectorAll('.ai-cat')].map(x => x.checked),
+                catCount: document.querySelectorAll('.ai-cat').length,
+                sens: (q('#ai-dust-sens') || {}).value || '',
+                sensLabel: (q('#ai-dust-sens-val') || {}).textContent?.trim() || '',
+                autoMode: !!(q('#ai-dust-mode-seg button[data-ai-mode="auto"]') || {}).classList?.contains('active'),
+                progressHidden: !!(q('#ai-dust-progress-wrap') || {}).hidden,
+                license: (q('#ai-dust-license-note') || {}).textContent?.trim() || '',
+                overflowX: grp ? grp.scrollWidth - grp.clientWidth : -1,
+              };
+            })()""")
+            installed_ui = ai_ui["state"] == "已安装"
+            if installed_ui:
+                ai_state_ok = (ai_ui["reinstallBtn"] and ai_ui["checkBtn"]
+                               and not ai_ui["installBtn"] and not ai_ui["hintVisible"]
+                               and "·" in ai_ui["engine"]
+                               and ai_ui["version"] not in ("", "—")
+                               and ai_ui["updateStatus"] != "")
+            else:
+                ai_state_ok = ("未安装" in ai_ui["state"] and ai_ui["installBtn"]
+                               and not ai_ui["reinstallBtn"] and not ai_ui["checkBtn"]
+                               and not ai_ui["updateBtn"] and ai_ui["hintVisible"]
+                               and ai_ui["version"] == "—"
+                               and ai_ui["updateStatus"] == "安装后自动检查"
+                               and ai_ui["engine"] == "—")
+            ai_detect_ok = (not ai_ui["detectDisabled"]) if installed_ui else ai_ui["detectDisabled"]
+            ai_ok = (ai_ui["exists"] and ai_ui["panelVisible"] and ai_state_ok
+                     and ai_detect_ok and ai_ui["clearDisabled"] and ai_ui["enableDisabled"]
+                     and ai_ui["summary"] == "未运行" and ai_ui["detail"] == "—"
+                     and ai_ui["catCount"] == 4 and ai_ui["cats"] == [True, True, True, True]
+                     and ai_ui["sens"] == "100" and ai_ui["sensLabel"] == "100%"
+                     and ai_ui["autoMode"] and ai_ui["progressHidden"]
+                     and "GPL-3.0" in ai_ui["license"] and ai_ui["overflowX"] <= 1)
+            self.check("AI 强力除尘面板：结构 / 默认值 / 组件状态与许可声明一致", ai_ok, str(ai_ui))
+
             cdp.js("document.querySelector('.corr-btn[data-goto-tab=\"tone\"]').click()")
             self.wait_js(cdp, "document.querySelector('[data-panel=\"tone\"]').offsetHeight > 0")
             tabs_ok["tone"] = cdp.js("document.querySelector('[data-panel=\"tone\"]').offsetHeight > 0")
-            self.check("六个工具窗标签均可切换", all(tabs_ok.values()), str(tabs_ok))
+            self.check("工具窗标签均可切换（含特效 / AI 除尘）", all(tabs_ok.values()), str(tabs_ok))
 
             cdp.js("document.querySelector('#zoom-seg button[data-zoom=\"actual\"]').click()")
             z1 = cdp.js("document.querySelector('#zoom-value').textContent.trim()")

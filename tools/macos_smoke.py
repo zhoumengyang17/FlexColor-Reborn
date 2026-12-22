@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from fcr import __version__  # noqa: E402
 
-assert __version__ == "4.8.13.11", f"macOS 版本号异常：{__version__!r}"
+assert __version__ == "4.8.13.14", f"macOS 版本号异常：{__version__!r}"
 
 
 def fetch(url: str, timeout: float = 5.0) -> bytes:
@@ -92,11 +92,20 @@ def main() -> int:
         assert (home / "data" / "examples" / "demo_848.fff").is_file(), "未释放示例 3F"
         assert (home / "data" / "assets" / "demo_scene.jpg").is_file(), "未释放演示照片"
         assert state["has_file"] is True, "启动后未自动打开示例"
+        bundled_components = any((p / "components").is_dir() for p in app.rglob("seed") if p.is_dir())
+        ai = None
+        if bundled_components:
+            ai = json.loads(fetch(base + "/api/dust/ai/status").decode("utf-8"))
+            assert ai.get("installed") is True, f"内置 AI 组件未在首次启动释放：{ai}"
+            assert ai.get("installed_release") == "pureneg-cbcc9fc825ba-v1", ai
+            assert (home / "data" / "components").is_dir(), "数据目录缺少释放后的 components/"
         print(json.dumps({
             "ok": True, "version": __version__, "bundle_id": bundle_id,
             "executable": exe_name, "platform": state["app"]["platform"],
             "system_dark": state["system_dark"], "library_count": state["library_count"],
             "html_bytes": len(html), "port": port,
+            "bundled_ai": bool(ai), "ai_release": (ai or {}).get("installed_release", ""),
+            "ai_provider": (ai or {}).get("provider", ""),
         }, ensure_ascii=False))
         return 0
     finally:

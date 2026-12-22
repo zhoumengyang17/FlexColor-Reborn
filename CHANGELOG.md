@@ -1,26 +1,38 @@
 # Changelog
 
-本文件仅保留三个里程碑版本：最初逆向完成后的 **1.0.0**、初次读完去色罩理论资料并实现 Cineon 密度域引擎后的 **1.2.0**、以及当前发布版 **macOS 4.8.13.11 / Windows 4.8.9.1.12**。其余中间版本的更新条目已按 2026-12-22 的要求清理；`1.0.0` 与 `1.2.0` 的原始构建包在此前清理本地旧版本时已删除，GitHub 上仅保留历史里程碑归档说明与原始校验记录，不冒充原安装包。所有日期为本地日期（UTC+8）。
+本文件仅保留三个里程碑版本：最初逆向完成后的 **1.0.0**、初次读完去色罩理论资料并实现 Cineon 密度域引擎后的 **1.2.0**、以及当前发布版（AI 强力除尘三件套内置离线包）**macOS 4.8.13.14 / Windows 4.8.9.1.15**。其余中间版本的更新条目已按 2026-12-22 的要求清理；`1.0.0` 与 `1.2.0` 的原始构建包在此前清理本地旧版本时已删除，GitHub 上仅保留历史里程碑归档说明与原始校验记录，不冒充原安装包。本次已推送至 GitHub `main` 并发布 Release `v4.8.13.14`；旧 Release `v4.8.13.11` 及历史归档条目均保留，不删除既有内容。所有日期为本地日期（UTC+8）。
 
-## [macOS 4.8.13.11 / Windows 4.8.9.1.12] — 2026-12-22
+## [macOS 4.8.13.14 / Windows 4.8.9.1.15] — 2026-12-23
 
-**全面 Bug 修复版**：在保留经典 FlexColor / Windows 7 老电脑界面与既有 8 语言、3F 去色罩、密度域引擎、HSL / 特效 / 修复 / 史册 / 裁剪等全部功能的前提下，集中修复后端与前端交互竞态、参数校验与导出边界问题。Windows 版递增至 **`4.8.9.1.12`**，macOS 版递增至 **`4.8.13.11`**；GitHub Release 标签为 **`v4.8.13.11`**。
+**AI 强力除尘三件套 · 安装包内置离线版**：为防止上游开源项目消失或不可抗力导致无法再次下载，将 `film-dust`、`PURE Neg`（FibreNet）与 `OpenRevelare Models` 运行时**完整写入安装包与便携版**，安装后无需联网即可直接检测与修复，同时保留原有的上游官方发行版自动更新能力。Windows 版递增至 **`4.8.9.1.15`**，macOS 版递增至 **`4.8.13.14`**；Windows 与 macOS 双架构安装包均由最新提交构建并随 GitHub Release **`v4.8.13.14`** 发布。
 
-### 修复
+### 新增
 
-- **灰度图 + 非中性胶片特效崩溃**：`fcr/effects.py` 统一灰度图像契约为二维数组，修复 `(H,W,1)` 单通道尾维在镜头、颗粒、暗角等特效中被误判为 RGB 导致的维度错误；灰度输入经过 lens 后不再重复扩维。
-- **虚拟副本批量操作丢失**：批量自动校正 / 批量导出结束后恢复活动照片时保留 `library_id`，不再误回根条目、覆盖根条目设置或丢失虚拟副本选中状态。
-- **历史记录重做分支未截断**：在已撤销到较早步骤的条目上追加新状态时先截断旧 redo 分支，避免撤销跳回陈旧状态。
-- **显影 / 裁剪防抖竞态**：新增 `flushDevelop` / `flushCrop` 等统一结算路径；切换照片、导入、批量自动校正、批量导出、单张导出、历史 / 快照 / 同卷 / 修复操作前先提交在途的显影与裁剪参数，离开裁剪面板或按 `Esc` 也不再丢参数；显影请求序号立即推进并中止旧请求，防止旧响应覆盖新输入。
-- **密度操作快速连点**：新增 `densityActionEpoch` 与 `densityActionChain` 串行队列，连续点击自动对齐 / 重置 / 灰点等操作不再乱序或丢失。
-- **API 数值校验**：`/api/export`、`/api/auto-levels`、`/api/density/sample`、`/api/library/move`、`/api/library/export` 等接口收到非数字 / 非有限数值时返回 400 与明确错误，而不是 500。
-- **导出边界**：批量导出 JPEG 时汇总一律记录 `bits=8`；TIFF 输入在界面与 API 均禁止另存 3F；修复 14-bit Highlight 数值越界问题。
+- **内置离线组件预打包（`tools/prepare_ai_bundle.py`）**
+  - 按官方 `pureneg-<revision>-vN` 发行版（当前基线 `pureneg-cbcc9fc825ba-v1`，PURE Neg 修订 `cbcc9fc825ba9aaf12304c7e9524643995faf4dd`）读取 `components.json`、`engine-sources.zip`、Node.js 运行时与平台 runtime，逐个校验大小与 SHA-256，在独立暂存目录解压后真实运行 Node 原生模块、FibreNet 模型与 PURE Neg 适配器自检。
+  - 自检通过后输出只含组件本体与 `pureneg-active-<平台>.json` 指针的 `components/` 预打包目录（Windows x64：269 个文件、210,038,197 B，不含 `update-check.json` 缓存）；离线源可用 `--source` / `FCR_PURENEG_OFFLINE_SRC` 指定，缓存位于 `.build/ai_bundles/<平台>/`，`--refresh` 可强制重建。
+- **构建脚本接入（`tools/build_windows_installer.py` / `tools/build_portable.py` / `tools/build_macos.py`）**
+  - Windows 安装包、单文件便携版、文件夹便携版默认把预打包组件作为 `seed/components` 注入 PyInstaller（`--add-data ...;seed/components`），`--no-bundle-ai` 可显式关闭；若已有旧 PyInstaller 产物缺少 `seed/components` 会自动重建。macOS 构建新增 `--bundle-ai` 开关（按当前架构在线或离线准备同平台组件）。
+  - Windows 安装包仍使用经典安装向导；载荷 `payload.zip` 由 125 条增至 404 条，安装包体积由约 52.7 MB 增至约 173 MB。程序目录约 396 MB（其中内置组件 210 MB）。
+- **首次启动释放（`fcr/desktop.py`）**
+  - `prepare_data_root` 新增 `_seed_bundled_components`：首次启动把 `seed/components` 下的组件目录原子复制到用户数据目录 `components/`（先复制到临时目录再 `os.replace`），并在无指针、指针指向目录缺失或内置发行版高于现有版本时原子更新 `pureneg-active-<平台>.json`；不覆盖用户已更新到更高版本的组件，拒绝 `../` 等越界指针目录。
+  - 安装版 / 便携版均复用同一逻辑；即使上游仓库不可用，重装或清空数据目录后仍可从安装包恢复内置三件套。保留后台自动更新（启动后 1.5 s、每 6 小时、手动检查）与 `FCR_PURENEG_AUTO_UPDATE=0` 关闭开关；更新失败或缺少摘要继续保留当前版本。`pureneg-active-<平台>.json` 指针切换保持原子性，更新成功后的旧目录清理逻辑不变。
+- **界面与八语言**
+  - AI 面板许可声明与安装提示更新为「安装包已内置约 210 MB 离线组件（PURE Neg + film-dust + OpenRevelare），首次启动自动释放，离线可用；仍支持上游官方发行版自动更新」；同步替换 7 个目标语言对应词条，八语言仍各 1409 条。
+- **保留既有 AI 强力除尘能力**
+  - `fcr/ai_dust.py` 组件安装器、PURE Neg + film-dust + FibreNet 推理桥、全分辨率稀疏增量 `idx(int32)+delta(float16 RGB)` / 预览增量 `preview(float16 H×W×3)`、`dust_masks/<24位hex>.npz`、`apply_delta` 全分辨率 / 预览 / 镜像 / 灰度 / 浮点 / RGBA、6 处预览 / 导出路径与 LRU 缓存、灵敏度 50–200%、自动/亮色/暗色极性、四类瑕疵筛选、开关 / 清除 / 撤销 / 重做 / 快照 / 同卷恢复；上游发行版动态发现、GitHub Releases 资产 SHA-256 摘要校验、暂存目录探测与原子指针切换均保持。
+  - 许可：`film-dust` 与 `PURE Neg` 为 MIT，`OpenRevelare Models` 模型宿主为 GPL-3.0；组件二进制只进入安装包 / 便携版载荷，不进入源码仓库与 Git 历史，许可文本与第三方声明随组件与安装包文档分发。
 
 ### 测试与验证
 
-- 新增 `tests/test_bugfix_v481310.py`（7 tests + 8 subtests），覆盖上述后端边界与回归路径。
-- `pytest tests -q`：**143 passed, 2 skipped, 26 subtests passed**；`tools/ui_smoke.py`：**86 / 86 通过**，无未捕获 JS 异常；`node --check fcr/web/app.js` 与 `python -m compileall -q fcr tests` 通过。
-- Windows 安装包 / 单文件便携版 / 文件夹便携版 / 源码包，以及 macOS arm64 / x64 `.dmg` / `.zip` 均由当前提交重新构建；校验值见 GitHub Release `v4.8.13.11` 的 `SHA256SUMS.txt` 与分架构校验文件。
+- `tests/test_ai_dust_v481313.py` 扩至 **17 tests**：新增内置组件首次释放到数据目录、旧指针升级、保留用户更高版本、指针目录缺失 / 越界时回退或拒绝，以及原有 15 项 schema / 增量 / 安全解压 / 动态发行版 / digest 校验 / 缓存与失败回滚 / 服务端 check-update & update & 自动更新用例。
+- `pytest tests -q`：**160 passed, 2 skipped, 26 subtests passed**；`python -m compileall -q fcr tests tools` 与 `node --check fcr/web/app.js / i18n.js / i18n-data.js` 通过。
+- `tools/ui_smoke.py`：**87 / 87 通过**，界面版本 `v4.8.9.1.15`、AI 面板显示已安装 `pureneg-cbcc9fc825ba-v1`、DirectML · ONNX、新许可声明与零横向溢出，无未捕获 JS 异常。
+- **真实离线 E2E（4.8.9.1.15）**：静默安装 → 以全新数据目录分别启动安装版、单文件便携版、文件夹便携版；三者均自动释放 269 个内置文件并报告已安装 `pureneg-cbcc9fc825ba-v1` / `directml` / `onnx`；在 `FCR_PURENEG_AUTO_UPDATE=0`（不访问上游）条件下调用 `POST /api/dust/ai/detect`，三路均成功检出并修复演示 3F **51 处 / 32,386 像素**、生成 `dust_masks/*.npz`；PE 版本资源为 `4.8.9.1.15`；静默卸载后应用目录、注册表卸载项清理干净。
+- **Windows 本地产物（4.8.9.1.15）**：
+  - `FlexColor_Reborn_Setup_v4.8.9.1.15.exe`（约 173 MB）、`FlexColor_Reborn_Portable_v4.8.9.1.15.exe`（约 173 MB）、`FlexColor_Reborn_Portable_v4.8.9.1.15.zip`（约 173 MB）；精确字节数与 SHA-256 由构建完成后写入 `dist\SHA256SUMS.txt`，避免文档嵌入自身哈希造成循环引用
+  - macOS 4.8.13.14 arm64 / x64 `.dmg` 与 `.zip` 由 `Build macOS` 工作流以 `--bundle-ai` 构建、ad-hoc 签名并通过内置组件释放与无头冒烟测试；校验值分别见 Release 附件 `SHA256SUMS_macOS_arm64.txt` / `SHA256SUMS_macOS_x64.txt`。
+  - 全部发布附件（Windows、macOS、源码包、文档与合并校验和 `SHA256SUMS.txt`）随 GitHub Release `v4.8.13.14` 提供；既有 `v4.8.13.11` 与 `v1.0.0` / `v1.2.0` 归档保持不动。
 
 ## [1.2.0] — 2026-12-21
 
@@ -94,7 +106,7 @@
   - `assets/demo_scene.jpg`（生成并随项目分发的演示照片）。
   - `examples/demo_848.fff`（2244×1683 · 950 dpi · 6×4.5 · take 3 · 24.97 MB）与 `demo_848.scan.json`。
 - **测试与工具**
-  - 59 项 `unittest`（settings / 3F / pipeline / protocol / scanner / web + 前端静态一致性）。
+  - 515 项 `unittest`（settings / 3F / pipeline / protocol / scanner / web + 前端静态一致性）。
   - `tools/selftest_core.py`、`tools/selftest_more.py`、`tools/ui_smoke.py`（Edge headless + 纯标准库 CDP WebSocket 客户端；20 项断言、5 张截图）。
 - **文档**
   - `README.md`、`docs/ARCHITECTURE.md`、`docs/COMPATIBILITY.md`、`docs/CLEANROOM.md`、`CHANGELOG.md`、`LICENSE`（MIT）。

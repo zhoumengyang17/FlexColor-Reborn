@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import math
+import re
 from typing import Any
 
 import numpy as np
@@ -29,6 +30,86 @@ HSL_BANDS: tuple[str, ...] = ("red", "orange", "yellow", "green", "aqua", "blue"
 HSL_CENTERS: tuple[float, ...] = (0.0, 30.0, 60.0, 120.0, 180.0, 240.0, 280.0, 320.0)
 MONO_FILTERS: tuple[str, ...] = ("none", "red", "orange", "yellow", "green", "blue")
 MAX_DUST_SPOTS = 160
+AI_DUST_ID_RE = re.compile(r"^[0-9a-f]{24}$")
+AI_DUST_CATEGORIES: tuple[str, ...] = ("dust", "fibers", "scratches", "patches")
+AI_DUST_MODES: tuple[str, ...] = ("auto", "bright", "dark")
+
+
+def _int_nonneg(v: Any) -> int:
+    try:
+        return max(0, int(v))
+    except (TypeError, ValueError):
+        return 0
+
+
+def default_ai_dust() -> dict[str, Any]:
+    return {
+        "enabled": False,
+        "id": "",
+        "width": 0,
+        "height": 0,
+        "preview_width": 0,
+        "preview_height": 0,
+        "mirror": False,
+        "count": 0,
+        "pixels": 0,
+        "sensitivity": 1.0,
+        "mode": "auto",
+        "categories": list(AI_DUST_CATEGORIES),
+        "runtime": "",
+        "provider": "",
+        "engine": "PURE Neg + film-dust + FibreNet",
+        "by_kind": {},
+        "stats": {},
+    }
+
+
+def _normalize_ai_dust(raw: Any) -> dict[str, Any]:
+    out = default_ai_dust()
+    src = raw if isinstance(raw, dict) else {}
+    mid = str(src.get("id") or "").strip().lower()
+    if not AI_DUST_ID_RE.fullmatch(mid):
+        mid = ""
+    out["id"] = mid
+    out["enabled"] = bool(src.get("enabled", False)) and bool(mid)
+    out["width"] = _int_nonneg(src.get("width"))
+    out["height"] = _int_nonneg(src.get("height"))
+    out["preview_width"] = _int_nonneg(src.get("preview_width"))
+    out["preview_height"] = _int_nonneg(src.get("preview_height"))
+    out["mirror"] = bool(src.get("mirror", False))
+    out["count"] = _int_nonneg(src.get("count"))
+    out["pixels"] = _int_nonneg(src.get("pixels"))
+    out["sensitivity"] = round(_num(src.get("sensitivity", 1.0), 1.0, 0.5, 2.0), 3)
+    mode = str(src.get("mode") or "auto").lower()
+    out["mode"] = mode if mode in AI_DUST_MODES else "auto"
+    cats_raw = src.get("categories")
+    cats = [c for c in AI_DUST_CATEGORIES
+            if isinstance(cats_raw, list) and c in cats_raw]
+    out["categories"] = cats or list(AI_DUST_CATEGORIES)
+    rt = str(src.get("runtime") or "").strip().lower()
+    out["runtime"] = rt if rt in ("onnx", "coreml") else ""
+    out["provider"] = str(src.get("provider") or "").strip()[:24]
+    by_kind = src.get("by_kind") if isinstance(src.get("by_kind"), dict) else {}
+    out["by_kind"] = {str(k)[:24]: _int_nonneg(v) for k, v in list(by_kind.items())[:12]}
+    st = src.get("stats") if isinstance(src.get("stats"), dict) else {}
+    stats: dict[str, Any] = {}
+    for key in ("working_factor", "healed", "healed_pixels", "protected_scene_pixels",
+                "protected_frame_pixels", "protected_twin_rail_pixels", "eyes_found"):
+        if key in st:
+            stats[key] = _int_nonneg(st.get(key))
+    if "learned_fibre_map" in st:
+        stats["learned_fibre_map"] = bool(st.get("learned_fibre_map"))
+    if "total_seconds" in st:
+        stats["total_seconds"] = round(_num(st.get("total_seconds"), 0.0, 0.0, 3600.0), 2)
+    pol = st.get("polarity")
+    if isinstance(pol, list):
+        vals = [str(x) for x in pol if str(x) in ("bright", "dark")][:2]
+        if vals:
+            stats["polarity"] = vals
+    elif isinstance(pol, str) and pol in ("bright", "dark", "auto"):
+        stats["polarity"] = pol
+    out["stats"] = stats
+    return out
 
 
 def _num(v: Any, default: float, lo: float, hi: float) -> float:
@@ -61,7 +142,7 @@ def default_effects() -> dict[str, Any]:
         "lens": {"distortion": 0.0, "ca": 0.0},
         "grain": {"enabled": True, "amount": 0.0, "size": 45.0, "roughness": 45.0},
         "vignette": {"enabled": True, "amount": 0.0, "midpoint": 50.0, "feather": 60.0},
-        "dust": {"enabled": True, "spots": []},
+        "dust": {"enabled": True, "spots": [], "ai": default_ai_dust()},
     }
 
 
@@ -130,6 +211,7 @@ def normalize_effects(raw: Any) -> dict[str, Any]:
     out["dust"] = {
         "enabled": bool(dust.get("enabled", True)),
         "spots": spots,
+        "ai": _normalize_ai_dust(dust.get("ai")),
     }
     return out
 
@@ -147,8 +229,15 @@ def merge_effects(base: Any, updates: Any) -> dict[str, Any]:
                 for band, bv in val["bands"].items():
                     if band in cur["hsl"]["bands"] and isinstance(bv, dict):
                         cur["hsl"]["bands"][band].update(bv)
-        elif key == "dust":
-            cur["dust"] = val if isinstance(val, dict) else cur["dust"]
+        elif key == "dust" and isinstance(val, dict):
+            if "spots" in val:
+                cur["dust"]["spots"] = val.get("spots")
+            if "enabled" in val:
+                cur["dust"]["enabled"] = bool(val.get("enabled"))
+            if isinstance(val.get("ai"), dict):
+                merged = dict(cur["dust"].get("ai") or {})
+                merged.update(val["ai"])
+                cur["dust"]["ai"] = merged
         elif key in cur and isinstance(val, dict):
             cur[key].update(val)
         elif key == "lens" and isinstance(val, dict):
@@ -174,6 +263,8 @@ def is_neutral(fx: Any) -> bool:
     if f["vignette"]["enabled"] and abs(f["vignette"]["amount"]) > 1e-6:
         return False
     if f["dust"]["enabled"] and f["dust"]["spots"]:
+        return False
+    if f["dust"]["ai"]["enabled"] and f["dust"]["ai"]["id"]:
         return False
     return True
 
@@ -758,6 +849,8 @@ def summary(effects: dict[str, Any] | None) -> dict[str, Any]:
     hsl_active = sum(1 for name in HSL_BANDS
                      if any(abs(v) > 1e-6 for v in fx["hsl"]["bands"][name].values()))
     master_active = any(abs(v) > 1e-6 for v in fx["hsl"]["master"].values())
+    ai = fx["dust"]["ai"]
+    ai_active = bool(ai["enabled"] and ai["id"])
     return {
         "hsl_active": bool(hsl_active or master_active),
         "mono": bool(fx["mono"]["enabled"]),
@@ -768,5 +861,9 @@ def summary(effects: dict[str, Any] | None) -> dict[str, Any]:
         "vignette": fx["vignette"],
         "dust_count": len(fx["dust"]["spots"]) if fx["dust"]["enabled"] else 0,
         "dust_enabled": bool(fx["dust"]["enabled"]),
+        "dust_ai_enabled": ai_active,
+        "dust_ai_count": ai["count"] if ai_active else 0,
+        "dust_ai_pixels": ai["pixels"] if ai_active else 0,
+        "dust_ai_id": ai["id"] if ai_active else "",
         "effects": fx,
     }

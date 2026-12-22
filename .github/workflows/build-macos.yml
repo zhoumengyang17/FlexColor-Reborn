@@ -58,7 +58,7 @@ jobs:
         run: python -m unittest discover -s tests -v
 
       - name: Build macOS app, zip and dmg
-        run: python tools/build_macos.py --arch ${{ matrix.arch }}
+        run: python tools/build_macos.py --arch ${{ matrix.arch }} --bundle-ai
 
       - name: Smoke test built app (headless)
         run: python tools/macos_smoke.py "dist/FlexColor Reborn.app"

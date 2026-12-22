@@ -1,13 +1,13 @@
 # FlexColor Reborn
 
 [![Release](https://img.shields.io/github/v/release/zhoumengyang17/FlexColor-Reborn?color=brightgreen)](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest)
-[![Tests](https://img.shields.io/badge/tests-112%20tests-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/tests-160%20tests-brightgreen)](tests/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 
 [简体中文](README.md) | **English**
 
-**A clean-room reimplementation of FlexColor 4.8.x** (Windows 4.8.9.1.12 / macOS 4.8.13.11) — a 3F (`.fff`) rendering
+**A clean-room reimplementation of FlexColor 4.8.x** (current release: Windows 4.8.9.1.15 / macOS 4.8.13.14) — a 3F (`.fff`) rendering
 workbench, 14-bit image pipeline, Cineon density-domain orange-mask removal for
 3F / 16-bit linear TIFF, and a Flextight 848 scanner simulator.
 
@@ -18,25 +18,28 @@ Arabic, French, Russian, and Spanish — and keeps the classic FlexColor / Windo
 **No Hasselblad/Imacon binaries, firmware, ICC profiles, icons, or installers
 are included, linked, or redistributed.**
 
-> **Platform-specific versioning:** the local application (UI / CLI / API),
+> **Platform-specific versioning:** the desktop application (UI / CLI / API),
 > Windows build, macOS build, docs and Release assets follow each platform's
-> Hasselblad FlexColor base plus one appended segment: **Windows `4.8.9.1.12`**
-> (FlexColor 4.8.9.1 + one segment) and **macOS `4.8.13.11`** (FlexColor 4.8.13 +
-> one segment). The GitHub Release tag is **`v4.8.13.11`** and carries both
-> platform builds. The Releases page keeps only three entries: the current `v4.8.13.11`, plus archived milestone record pages for `v1.0.0` and `v1.2.0`.
+> Hasselblad FlexColor base plus one appended segment. The **current release
+> (2026-12-23)** is **Windows `4.8.9.1.15`** and **macOS `4.8.13.14`**, with
+> all three AI Deep Dust Removal implementations bundled into the installers
+> for offline use while keeping upstream auto-updates; all download links
+> below target **Release `v4.8.13.14`**. Earlier Releases (`v4.8.13.11`, plus
+> archived milestone records for `v1.0.0` and `v1.2.0`) remain available and
+> are never deleted.
 
 ![FlexColor Reborn workbench](assets/screenshots/01_workbench.png)
 
-## Downloads (Windows 4.8.9.1.12 / macOS 4.8.13.11)
+## Downloads (current release: Windows 4.8.9.1.15 / macOS 4.8.13.14)
 
-> All packages below are published on [Release v4.8.13.11](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/tag/v4.8.13.11); `/releases/latest/download/...` links always resolve to the current stable release.
+> All packages below are published on [Release v4.8.13.14](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/tag/v4.8.13.14); `/releases/latest/download/...` links resolve to the latest stable GitHub release. Previous Releases (`v4.8.13.11`, `v1.2.0`, `v1.0.0`) and their assets remain available.
 
-- **Windows x64**: `FlexColor_Reborn_Setup_v4.8.9.1.12.exe` (installer, bundled Python runtime), `FlexColor_Reborn_Portable_v4.8.9.1.12.exe` / `.zip`.
-- **macOS Apple Silicon**: `FlexColor_Reborn_v4.8.13.11_macOS_arm64.dmg` / `.zip`.
-- **macOS Intel**: `FlexColor_Reborn_v4.8.13.11_macOS_x64.dmg` / `.zip`.
-- **Source**: `FlexColor-Reborn-v4.8.13.11-Source.zip`; all SHA-256 checksums are in `SHA256SUMS.txt` on the Release page.
+- **Windows x64**: `FlexColor_Reborn_Setup_v4.8.9.1.15.exe` (installer, bundled Python runtime), `FlexColor_Reborn_Portable_v4.8.9.1.15.exe` / `.zip`.
+- **macOS Apple Silicon**: `FlexColor_Reborn_v4.8.13.14_macOS_arm64.dmg` / `.zip`.
+- **macOS Intel**: `FlexColor_Reborn_v4.8.13.14_macOS_x64.dmg` / `.zip`.
+- **Source**: `FlexColor-Reborn-v4.8.13.14-Source.zip`; all SHA-256 checksums are in `SHA256SUMS.txt` on the Release page.
 
-The macOS build is the same clean-room workbench with the same classic Hasselblad FlexColor / Windows 7 look and full feature set (3F/TIFF import, 14-bit pipeline, Cineon orange-mask removal, gray-point picker, HSL colour mixer, on-canvas target adjustments, auto border crop, lens/film effects, smart dust removal, repair/crop/history, developed-vs-original comparison, Camera Raw–style context menus, PixCake-style filmstrip cards, light/dark/auto theme, 8-language UI, library marks and batch export, Flextight 848 simulator). It ships as a native `.app` with Apple Silicon (arm64) and Intel (x64) builds, uses `~/Library/Application Support/FlexColor Reborn` for data, `osascript` native file/folder pickers, POSIX single-instance locking, `defaults read -g AppleInterfaceStyle` for the auto theme, and ⌘O / ⌘S / ⌘E shortcuts. The app is ad-hoc signed (no Developer ID): on first launch right-click → Open, or run `xattr -dr com.apple.quarantine "/Applications/FlexColor Reborn.app"`. Real Flextight 848 SCSI hardware transfer remains Windows-only. Build with `python tools/build_macos.py --arch arm64|x64` on macOS (see `.github/workflows/build-macos.yml`).
+The macOS build is the same clean-room workbench with the same classic Hasselblad FlexColor / Windows 7 look and full feature set (3F/TIFF import, 14-bit pipeline, Cineon orange-mask removal, gray-point picker, HSL colour mixer, on-canvas target adjustments, auto border crop, lens/film effects, smart dust removal, repair/crop/history, developed-vs-original comparison, Camera Raw–style context menus, PixCake-style filmstrip cards, light/dark/auto theme, 8-language UI, library marks and batch export, Flextight 848 simulator). It ships as a native `.app` with Apple Silicon (arm64) and Intel (x64) builds, uses `~/Library/Application Support/FlexColor Reborn` for data, `osascript` native file/folder pickers, POSIX single-instance locking, `defaults read -g AppleInterfaceStyle` for the auto theme, and ⌘O / ⌘S / ⌘E shortcuts. The app is ad-hoc signed (no Developer ID): on first launch right-click → Open, or run `xattr -dr com.apple.quarantine "/Applications/FlexColor Reborn.app"`. Real Flextight 848 SCSI hardware transfer remains Windows-only. Both release architectures bundle the offline AI Deep Dust Removal components alongside the Python runtime; macOS 11 Big Sur+ runs the full core app, while the bundled Node.js 24 AI runtime requires macOS 13.5 Ventura or newer. Build with `python tools/build_macos.py --arch arm64|x64 --bundle-ai` on macOS (see `.github/workflows/build-macos.yml`).
 
 ## What it is
 
@@ -115,8 +118,24 @@ core workflow from scratch:
     auto-correct, exports and same-roll hand-off.
   - **Smart dust removal**: separate bright / dark spot detection with sensitivity
     0–100 and bright / dark / both modes, one-click detect and clear.
-  - **Zoom-out UX**: the minus button can zoom below Fit while staying centred, a
-    40%–150% zoom slider was added, and wheel zoom stays anchored at the pointer.
+- **AI Deep Dust Removal bundled offline (v4.8.9.1.15 / v4.8.13.14)**:
+  bundles all three open-source film dust-removal implementations into the
+  Windows installer and portable builds — `film-dust` (MIT, detection and real
+  pixel repair), `PURE Neg` (MIT, fibre/hair tracking, scratch/soft-dust review,
+  structure protection, FibreNet model) and the official `OpenRevelare Models`
+  `pureneg-<revision>-vN` runtime (`pureneg-cbcc9fc825ba-v1`; model host
+  GPL-3.0; ONNX + DirectML/CPU on Windows/Linux, CoreML on macOS).
+  `tools/prepare_ai_bundle.py` verifies and self-tests the official assets, then
+  pre-extracts 269 files (~210 MB) into `seed/components`; on first launch
+  `fcr/desktop.py` atomically releases them into the writable data directory
+  `components/`, so detection and repair work fully offline even if the upstream
+  project disappears. **Automatic updates remain enabled**: every start, every
+  6 hours while running and manual checks query the latest stable upstream
+  release; an update must carry GitHub Releases API SHA-256 asset digests, is
+  staged under `components/.install-*`, passes Node / FibreNet / PURE Neg
+  adapter self-tests, and only then atomically switches
+  `pureneg-active-<platform>.json`; missing digests or any failure keep the
+  current version. `FCR_PURENEG_AUTO_UPDATE=0` disables background checks.
 - **Five Photoshop-style workflow features (v4.8.9.1.9 / v4.8.13.8)**:
   - **Dust/scratch retouching**: a new Repair tab with a content-aware healing brush
     (ring matching, feathered patch blend) and a fixed-offset clone stamp with a
@@ -241,19 +260,19 @@ core workflow from scratch:
 ## Download and install (Windows and macOS)
 
 Get the latest files from [GitHub Releases](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest)
-(release **v4.8.13.11**: Windows build **4.8.9.1.12**, macOS build **4.8.13.11**). No Python installation is
+(release **v4.8.13.14**: Windows build **4.8.9.1.15**, macOS build **4.8.13.14**). No Python installation is
 required.
 
 | Asset | Platform |
 | --- | --- |
-| [`FlexColor_Reborn_Setup_v4.8.9.1.12.exe`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_Setup_v4.8.9.1.12.exe) | Windows x64 installer |
-| [`FlexColor_Reborn_Portable_v4.8.9.1.12.exe`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_Portable_v4.8.9.1.12.exe) | Windows x64 single-file portable |
-| [`FlexColor_Reborn_Portable_v4.8.9.1.12.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_Portable_v4.8.9.1.12.zip) | Windows x64 folder portable |
-| [`FlexColor_Reborn_v4.8.13.11_macOS_arm64.dmg`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v4.8.13.11_macOS_arm64.dmg) | macOS Apple Silicon |
-| [`FlexColor_Reborn_v4.8.13.11_macOS_arm64.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v4.8.13.11_macOS_arm64.zip) | macOS Apple Silicon |
-| [`FlexColor_Reborn_v4.8.13.11_macOS_x64.dmg`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v4.8.13.11_macOS_x64.dmg) | macOS Intel |
-| [`FlexColor_Reborn_v4.8.13.11_macOS_x64.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v4.8.13.11_macOS_x64.zip) | macOS Intel |
-| [`FlexColor-Reborn-v4.8.13.11-Source.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor-Reborn-v4.8.13.11-Source.zip) | Source |
+| [`FlexColor_Reborn_Setup_v4.8.9.1.15.exe`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_Setup_v4.8.9.1.15.exe) | Windows x64 installer |
+| [`FlexColor_Reborn_Portable_v4.8.9.1.15.exe`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_Portable_v4.8.9.1.15.exe) | Windows x64 single-file portable |
+| [`FlexColor_Reborn_Portable_v4.8.9.1.15.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_Portable_v4.8.9.1.15.zip) | Windows x64 folder portable |
+| [`FlexColor_Reborn_v4.8.13.14_macOS_arm64.dmg`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v4.8.13.14_macOS_arm64.dmg) | macOS Apple Silicon |
+| [`FlexColor_Reborn_v4.8.13.14_macOS_arm64.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v4.8.13.14_macOS_arm64.zip) | macOS Apple Silicon |
+| [`FlexColor_Reborn_v4.8.13.14_macOS_x64.dmg`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v4.8.13.14_macOS_x64.dmg) | macOS Intel |
+| [`FlexColor_Reborn_v4.8.13.14_macOS_x64.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v4.8.13.14_macOS_x64.zip) | macOS Intel |
+| [`FlexColor-Reborn-v4.8.13.14-Source.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor-Reborn-v4.8.13.14-Source.zip) | Source |
 
 Sizes and SHA-256 checksums for every asset are listed in `SHA256SUMS.txt` on the Release page.
 
@@ -262,21 +281,24 @@ Also published on the Release: `README.md`, `README.en.md`, `LICENSE`,
 
 ### Installer (Windows)
 
-1. Run `FlexColor_Reborn_Setup_v4.8.9.1.12.exe` (Simplified Chinese, classic Windows
+1. Run `FlexColor_Reborn_Setup_v4.8.9.1.15.exe` (Simplified Chinese, classic Windows
    wizard). Choose installation folder, shortcuts, and whether to launch.
 2. Default install location is `%LOCALAPPDATA%\Programs\FlexColor Reborn`;
-   **no administrator rights and no Python required**. App files are ~92 MB;
-   first launch prepares sample data in a few seconds.
+   **no administrator rights and no Python required**. Program files are
+   ~396 MB including the ~210 MB bundled AI dust-removal components; first
+   launch releases the bundled components and sample data into user data in a
+   few seconds.
 3. The app opens in a standalone Edge/Chrome `--app` window using its own browser
    profile. Closing the window stops the local server; relaunch from the
    shortcut next time.
-4. User data (samples, exports, library index/thumbnails, logs, browser profile)
+4. User data (samples, exports, library index/thumbnails, logs, browser profile,
+   and the offline AI components released on first launch under `components/`)
    is stored in `%LOCALAPPDATA%\FlexColor Reborn`, not in the program directory.
 
 Silent options:
 
 ```powershell
-FlexColor_Reborn_Setup_v4.8.9.1.12.exe /S /DIR="D:\Apps\FlexColor Reborn" /NODESKTOP /NOSTARTMENU /NOLAUNCH
+FlexColor_Reborn_Setup_v4.8.9.1.15.exe /S /DIR="D:\Apps\FlexColor Reborn" /NODESKTOP /NOSTARTMENU /NOLAUNCH
 Uninstall.exe /S
 Uninstall.exe /S /PURGE
 ```
@@ -290,17 +312,17 @@ default user data is kept; `/PURGE` or the uninstaller checkbox removes it.
 
 ### Portable editions
 
-- **Single-file portable:** `FlexColor_Reborn_Portable_v4.8.9.1.12.exe` — copy
+- **Single-file portable:** `FlexColor_Reborn_Portable_v4.8.9.1.15.exe` — copy
   anywhere and double-click; extracts to a temp directory on first launch.
-- **Folder portable ZIP:** `FlexColor_Reborn_Portable_v4.8.9.1.12.zip` — extract and
+- **Folder portable ZIP:** `FlexColor_Reborn_Portable_v4.8.9.1.15.zip` — extract and
   run `FlexColorReborn.exe`.
 - Both create `FlexColor_Reborn_Data` beside the executable for samples, exports,
   and logs, and do not write the registry.
 
 ### macOS (Apple Silicon and Intel)
 
-1. Open `FlexColor_Reborn_v4.8.13.11_macOS_arm64.dmg` (M-series) or
-   `FlexColor_Reborn_v4.8.13.11_macOS_x64.dmg` (Intel), drag **FlexColor Reborn** to
+1. Open `FlexColor_Reborn_v4.8.13.14_macOS_arm64.dmg` (M-series) or
+   `FlexColor_Reborn_v4.8.13.14_macOS_x64.dmg` (Intel), drag **FlexColor Reborn** to
    **Applications**, and eject the disk image. The `.zip` builds contain the same
    `FlexColor Reborn.app`.
 2. The app is ad-hoc signed (no Apple Developer ID), so on first launch use
@@ -317,15 +339,17 @@ default user data is kept; `/PURGE` or the uninstaller checkbox removes it.
 To build the macOS app locally on macOS (Python 3.13 + PyInstaller 6.22.3):
 
 ```bash
-python tools/build_macos.py --arch arm64   # or --arch x64
+python tools/build_macos.py --arch arm64 --bundle-ai   # or --arch x64 --bundle-ai
 python tools/macos_smoke.py "dist/FlexColor Reborn.app"
 ```
 
 For macOS 11.0 compatibility, the `Build macOS` workflow installs a NumPy 2.5.5
 wheel built for the lowest deployment target of each architecture
 (`macosx_11_0_arm64` for arm64, `macosx_10_13_x86_64` for x64). `build_macos.py`
-checks every bundled Mach-O and aborts if any binary requires a macOS version
-higher than `LSMinimumSystemVersion=11.0`. Combined `SHA256SUMS.txt` files can
+checks every bundled Mach-O and aborts if any main-program binary requires a
+macOS version higher than `LSMinimumSystemVersion=11.0`; the optional bundled AI
+runtime under `seed/components` (Node.js 24) is checked separately against
+macOS 13.5, the minimum for the Node 24 prebuilt macOS binaries. Combined `SHA256SUMS.txt` files can
 be generated with `python tools/make_checksums.py --out SHA256SUMS.txt ...`,
 which always writes LF line endings.
 
@@ -400,7 +424,14 @@ python tools\selftest_more.py
 python -m fcr doctor
 ```
 
-Windows 4.8.9.1.12 / macOS 4.8.13.11 verification summary:
+Current release Windows 4.8.9.1.15 / macOS 4.8.13.14 verification summary (2026-12-23):
+
+- **Bundled offline AI components**: `tools/prepare_ai_bundle.py` validates and self-tests the official `pureneg-cbcc9fc825ba-v1` assets and pre-extracts them into `seed/components` (269 files, 210,038,197 B); the Windows installer and both portable builds embed them by default (`--no-bundle-ai` opts out; `build_macos.py --bundle-ai` does the same on macOS, and the `Build macOS` workflow builds both architectures with `--bundle-ai`). `fcr/desktop.py::prepare_data_root` releases them atomically into the writable data directory `components/` on first launch, upgrades an older active pointer, preserves a higher user-updated version and falls back to the bundled copy if the pointer target is missing or unsafe. Upstream auto-updates remain enabled and failures keep the current bundled/updated version. The AI panel license note and all eight languages were updated to state that components are bundled and work offline.
+- **Checks**: `pytest tests -q` **160 passed, 2 skipped, 26 subtests passed** (17 tests in `tests/test_ai_dust_v481313.py`, adding bundled-seed release/upgrade/preserve/fallback/unsafe-pointer coverage); `tools/ui_smoke.py` **87 / 87 passed** with no uncaught JS exceptions; `node --check` and `compileall` passed.
+- **Real offline E2E**: after silent install, fresh-data-directory runs of the installed app, single-file portable and folder portable all released 269 bundled files, reported `pureneg-cbcc9fc825ba-v1` / DirectML / ONNX installed, and with `FCR_PURENEG_AUTO_UPDATE=0` succeeded in `/api/dust/ai/detect` on the demo 3F, repairing **51 regions / 32,386 pixels**; uninstall removed the application directory and HKCU uninstall entry.
+- **Release assets**: Windows installer / single-file portable / folder portable ZIP, macOS arm64 / x64 `.dmg` and `.zip`, source archive `FlexColor-Reborn-v4.8.13.14-Source.zip`, plus `SHA256SUMS.txt`, `SHA256SUMS_macOS_arm64.txt` and `SHA256SUMS_macOS_x64.txt` on GitHub Release `v4.8.13.14`.
+
+Previous release Windows 4.8.9.1.12 / macOS 4.8.13.11 verification summary:
 
 - **Bug-fix release**: fixed develop/crop debounce races when switching photos, importing, batch-editing, exporting, and using history/snapshots/roll preset/repair tools; restored virtual-copy `library_id` after batch operations; truncated stale redo branches; queued rapid density actions; unified grayscale image shape contract in effects; invalid numeric API parameters now return 400; batch JPEG summary always reports 8 bits; TIFF input cannot be saved as 3F; fixed 14-bit Highlight overflow.
 - **Checks**: `pytest tests -q` **143 passed, 2 skipped, 26 subtests passed** on Windows 11; `tools/ui_smoke.py` **86 / 86 passed** with no uncaught JS exceptions; `node --check fcr/web/app.js` and `python -m compileall -q fcr tests` passed. About dialog, CLI/API and PE resources report **Windows `4.8.9.1.12`** and **macOS `4.8.13.11`**.
@@ -628,7 +659,7 @@ This is an independent clean-room implementation and is not affiliated with
 Hasselblad / Imacon. Explicitly out of scope:
 
 - Tethered capture, Photoshop 3F plug-in, Windows Shell extension, FCRP service;
-- automatic dust/scratch removal (`ApplyDust` is a no-op here), complete SCSI
+- the original `ApplyDust` field (no-op / not written back here; this software instead provides heuristic smart dust removal plus an optional AI Deep Dust Removal component stored in the non-destructive `FlexEdit` stack), complete SCSI
   transport for real scanners (layout and read-only probing only);
 - BigTIFF, 16-bit JPEG, HEIC; TIFF input is limited to uncompressed baseline
   16-bit RGB/RGBA (not 8-bit, compressed, `PlanarConfig=2`, or BMP), and TIFF
@@ -649,6 +680,13 @@ pixel-identical to other implementations.
   notes and read-only static observation; density-domain theory follows public
   Cineon material and community discussion. No third-party GPL code or proprietary
   assets are included. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+- AI Deep Dust Removal: `film-dust` and `PURE Neg` are MIT-licensed; the
+  `OpenRevelare Models` model host is GPL-3.0. The Windows installer and portable
+  builds bundle all three implementations (`seed/components`, ~210 MB extracted;
+  released on first launch into the user data `components/` directory for offline
+  use). The source repository and Git history do not contain these binaries;
+  licence texts and third-party notices ship with the components and installer
+  documentation; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 - Source code is released under the [MIT License](LICENSE). `FlexColor`,
   `Hasselblad`, `Imacon`, and `Flextight` are trademarks of their respective
   owners, used only to describe compatibility.

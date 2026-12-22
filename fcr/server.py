@@ -21,6 +21,7 @@ import time
 import traceback
 import urllib.parse
 import webbrowser
+from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,7 @@ from typing import Any
 import numpy as np
 
 from . import __version__, APP_NAME, APP_TITLE
+from . import ai_dust
 from . import demo as DEMO
 from . import density
 from . import dialogs
@@ -222,6 +224,16 @@ class AppState:
         self.examples_dir = self.root / "examples"
         self.assets_dir = self.root / "assets"
         self.lock = threading.RLock()
+        self._ai_job_lock = threading.Lock()
+        self._ai_job: dict[str, Any] = {
+            "kind": "", "running": False, "percent": 0.0, "message": "",
+            "stage": "", "error": "",
+        }
+        self._ai_install_lock = threading.Lock()
+        self._ai_auto_stop = threading.Event()
+        self._ai_auto_started = False
+        self._ai_cache_lock = threading.Lock()
+        self._ai_delta_cache: OrderedDict[str, dict[str, Any]] = OrderedDict()
         self.doc: ScanFile | TiffDocument | None = None
         self.path: Path | None = None
         self.raw_full: np.ndarray | None = None
@@ -266,6 +278,7 @@ class AppState:
         self.batch_progress: dict[str, Any] | None = None
         self._load_library()
         self._load_firmware(None)
+        self._start_ai_auto_update()
 
     # ------------------------------------------------------------------
     # 启动 / 固件 / 最近文件
@@ -520,7 +533,7 @@ class AppState:
             legacy = raw_preview if raw_max == 16383 else (raw_preview.astype(np.uint32) >> 2).astype(np.uint16)
             dev = pipeline.develop(legacy, corr, mirror=mirror)
             out8 = pipeline.pack_output(dev, corr, 8)
-        out8 = edits.apply_all(out8, settings_list)
+        out8 = edits.apply_all(out8, settings_list, mask_loader=self._load_ai_delta)
         if out8.ndim == 2:
             out8 = np.repeat(out8[..., None], 3, axis=2)
         return out8
@@ -1500,6 +1513,302 @@ class AppState:
         setting = S.current_setting(self.settings_list)
         return setting["ImageCorrection"], setting.get("ImageDescription") or {}
 
+    # ------------------------------------------------------------------
+    # AI 强力除尘（可选组件：PURE Neg + film-dust + OpenRevelare 模型运行时）
+    # ------------------------------------------------------------------
+    def _ai_set_job(self, *, kind: str, running: bool, percent: float, stage: str,
+                    message: str, error: str = "") -> None:
+        job = {
+            "kind": kind, "running": bool(running),
+            "percent": round(max(0.0, min(100.0, float(percent))), 1),
+            "stage": stage, "message": message, "error": error,
+        }
+        with self._ai_job_lock:
+            self._ai_job = job
+
+    def _ai_job_snapshot(self) -> dict[str, Any]:
+        with self._ai_job_lock:
+            return dict(self._ai_job)
+
+    def ai_dust_status(self) -> dict[str, Any]:
+        info = ai_dust.status(self.root)
+        info["job"] = self._ai_job_snapshot()
+        return info
+
+    def _load_ai_delta(self, ai: dict[str, Any],
+                       settings_list: dict[str, Any] | None) -> dict[str, Any] | None:
+        mid = str((ai or {}).get("id") or "")
+        if not ai_dust.MASK_ID_RE.fullmatch(mid):
+            return None
+        with self._ai_cache_lock:
+            entry = self._ai_delta_cache.pop(mid, None)
+            if entry is None:
+                loaded = ai_dust.load_delta(self.root, mid)
+                if loaded is None:
+                    return None
+                entry = {"data": loaded}
+                self._ai_delta_cache[mid] = entry
+                while len(self._ai_delta_cache) > 6:
+                    self._ai_delta_cache.popitem(last=False)
+            else:
+                self._ai_delta_cache[mid] = entry
+        flip = False
+        if settings_list is not None:
+            try:
+                desc = S.current_setting(settings_list).get("ImageDescription") or {}
+                flip = bool(desc.get("Mirror", False)) != bool(ai.get("mirror", False))
+            except Exception:  # noqa: BLE001
+                flip = False
+        out = dict(entry["data"])
+        out["flip"] = flip
+        return out
+
+    def _build_ai_base_full_rgb16(self, corr: dict[str, Any],
+                                  desc: dict[str, Any]) -> np.ndarray:
+        """与预览/导出坐标一致的全分辨率 16-bit 底图（显影 + 去色罩 + 镜像）。"""
+        raw_full = self.ensure_raw_full()
+        mirror = bool(desc.get("Mirror", False))
+        if density.is_enabled(corr):
+            base = density.pack_density(raw_full, corr, 16, self.raw_max)
+            if mirror:
+                base = base[:, ::-1] if base.ndim == 2 else base[:, ::-1, :]
+        else:
+            dev = pipeline.develop(self._legacy_raw(raw_full), corr, mirror=mirror)
+            base = pipeline.pack_output(dev, corr, 16)
+        if base.ndim == 2:
+            base = np.repeat(base[..., None], 3, axis=2)
+        return np.ascontiguousarray(base, dtype=np.uint16)
+
+    def _start_ai_auto_update(self) -> None:
+        if os.environ.get("FCR_PURENEG_AUTO_UPDATE", "1").strip().lower() in ("0", "false", "off", "no"):
+            return
+        if not ai_dust.platform_info()["supported"]:
+            return
+        with self._ai_install_lock:
+            if self._ai_auto_started:
+                return
+            self._ai_auto_started = True
+        threading.Thread(target=self._ai_auto_update_loop, daemon=True,
+                         name="fcr-ai-auto-update").start()
+
+    def _ai_auto_update_loop(self) -> None:
+        delay = 1.5
+        while not self._ai_auto_stop.wait(delay):
+            delay = ai_dust.AUTO_UPDATE_INTERVAL
+            try:
+                if not ai_dust.is_installed(self.root):
+                    continue
+                info = ai_dust.check_update(self.root, force=False)
+                if not info.get("update_available"):
+                    continue
+                if not self._ai_install_lock.acquire(blocking=False):
+                    continue
+                try:
+                    again = ai_dust.check_update(self.root, force=False)
+                    if again.get("update_available"):
+                        self._ai_run_install_locked(kind="update", force=False, auto=True)
+                finally:
+                    self._ai_install_lock.release()
+            except Exception:  # noqa: BLE001
+                continue
+
+    def _ai_run_install_locked(self, *, kind: str, force: bool, auto: bool = False) -> dict[str, Any]:
+        is_update = kind == "update"
+        start_msg = "正在检查上游更新" if is_update else "准备安装 AI 强力除尘组件"
+        if auto:
+            start_msg = "发现上游新版本，准备自动更新"
+        self._ai_set_job(kind=kind, running=True, percent=0.0, stage="download",
+                         message=start_msg)
+
+        def _cb(stage: str, pct: float, msg: str) -> None:
+            self._ai_set_job(kind=kind, running=True, percent=pct, stage=stage, message=msg)
+
+        try:
+            res = ai_dust.install(self.root, _cb, force=force)
+        except Exception as exc:  # noqa: BLE001
+            detail = str(exc)
+            self._ai_set_job(kind=kind, running=False, percent=0.0, stage="error",
+                             message="更新失败" if is_update else "安装失败", error=detail)
+            raise
+        unchanged = bool(res.get("unchanged"))
+        if is_update and not unchanged:
+            msg = f"AI 强力除尘组件已{'自动' if auto else ''}更新至 {res.get('installed_release') or '最新版本'}"
+        elif is_update:
+            msg = "AI 强力除尘组件已是最新版本"
+        else:
+            msg = "AI 强力除尘组件已就绪"
+        self._ai_set_job(kind=kind, running=False, percent=100.0, stage="done", message=msg)
+        return res
+
+    def dust_ai_install(self, force: bool = False) -> dict[str, Any]:
+        info = ai_dust.platform_info()
+        if not info["supported"]:
+            raise ApiError(f"当前平台（{info['platform']}）暂不支持 AI 强力除尘", 400)
+        if not force and ai_dust.is_installed(self.root):
+            return self.dust_ai_update()
+        with self._ai_install_lock:
+            if not force and ai_dust.is_installed(self.root):
+                run_install = False
+            else:
+                run_install = True
+                try:
+                    res = self._ai_run_install_locked(kind="install", force=bool(force))
+                except Exception as exc:  # noqa: BLE001
+                    detail = str(exc)
+                    raise ApiError(f"AI 强力除尘组件安装失败：{detail}", 500) from exc
+        if not run_install:
+            return self.dust_ai_update()
+        st = self.state()
+        if force:
+            st["toast"] = "AI 强力除尘组件已重新安装并通过模型自检"
+        elif res.get("unchanged"):
+            st["toast"] = "AI 强力除尘组件已是最新版本"
+        else:
+            st["toast"] = "AI 强力除尘组件已安装并通过模型自检"
+        return st
+
+    def dust_ai_update(self) -> dict[str, Any]:
+        info = ai_dust.platform_info()
+        if not info["supported"]:
+            raise ApiError(f"当前平台（{info['platform']}）暂不支持 AI 强力除尘", 400)
+        if not ai_dust.is_installed(self.root):
+            raise ApiError("AI 强力除尘组件尚未安装，请先安装", 409)
+        with self._ai_install_lock:
+            if not ai_dust.is_installed(self.root):
+                raise ApiError("AI 强力除尘组件尚未安装，请先安装", 409)
+            try:
+                res = self._ai_run_install_locked(kind="update", force=False)
+            except Exception as exc:  # noqa: BLE001
+                detail = str(exc)
+                raise ApiError(f"AI 强力除尘组件更新失败：{detail}", 500) from exc
+        st = self.state()
+        if res.get("unchanged"):
+            st["toast"] = "AI 强力除尘组件已是最新版本"
+        else:
+            st["toast"] = f"AI 强力除尘组件已更新至 {res.get('installed_release') or '最新版本'}"
+        return st
+
+    def dust_ai_check_update(self, force: bool = True) -> dict[str, Any]:
+        info = ai_dust.platform_info()
+        if not info["supported"]:
+            raise ApiError(f"当前平台（{info['platform']}）暂不支持 AI 强力除尘", 400)
+        res = ai_dust.check_update(self.root, force=bool(force))
+        st = self.state()
+        if res.get("error"):
+            st["toast"] = f"检查更新失败：{res['error']}"
+        elif res.get("update_available"):
+            st["toast"] = f"发现新版本：{res.get('latest_tag') or ''}"
+        else:
+            st["toast"] = "AI 强力除尘组件已是最新版本"
+        return st
+
+    def dust_ai_detect(self, sensitivity: Any = 1.0, mode: Any = "auto",
+                       categories: Any = None) -> dict[str, Any]:
+        if self.settings_list is None:
+            raise ApiError("尚未打开任何照片", 409)
+        info = ai_dust.platform_info()
+        if not info["supported"]:
+            raise ApiError(f"当前平台（{info['platform']}）暂不支持 AI 强力除尘", 400)
+        job = self._ai_job_snapshot()
+        if job.get("running") and job.get("kind") in ("install", "update"):
+            raise ApiError("AI 强力除尘组件正在更新，请稍候再检测", 409)
+        if not ai_dust.is_installed(self.root):
+            raise ApiError("AI 强力除尘组件尚未安装，请先运行安装", 409)
+        if self.base_raw_preview is None:
+            raise ApiError("当前照片尚未准备好，请稍后再试", 409)
+        try:
+            sens = float(sensitivity)
+        except (TypeError, ValueError):
+            sens = 1.0
+        sens = max(0.5, min(2.0, sens))
+        mode_s = str(mode or "auto").strip().lower()
+        if mode_s not in effects.AI_DUST_MODES:
+            raise ApiError("AI 除尘模式无效（应为 auto / bright / dark）", 400)
+        cats = [c for c in effects.AI_DUST_CATEGORIES
+                if isinstance(categories, list) and c in categories]
+        if not cats:
+            raise ApiError("请至少选择一种 AI 除尘识别类型", 400)
+        self._ai_set_job(kind="detect", running=True, percent=1.0, stage="prepare",
+                         message="准备 AI 强力除尘（全分辨率分析）")
+        try:
+            corr, desc = self._current()
+            mirror = bool(desc.get("Mirror", False))
+            base = self._build_ai_base_full_rgb16(corr, desc)
+            ph, pw = int(self.base_raw_preview.shape[0]), int(self.base_raw_preview.shape[1])
+
+            def _cb(stage: str, pct: float, msg: str) -> None:
+                self._ai_set_job(kind="detect", running=True, percent=pct,
+                                 stage=stage, message=msg)
+
+            res = ai_dust.detect(
+                self.root, base, preview_shape=(pw, ph), polarity=mode_s,
+                sensitivity=sens, detect_types=cats, progress=_cb)
+            del base
+            mid = ai_dust.save_delta(self.root, res.pop("idx"), res.pop("delta"),
+                                     res.pop("preview"))
+            meta = {
+                "enabled": bool(res["pixels"] > 0),
+                "id": mid,
+                "width": res["width"],
+                "height": res["height"],
+                "preview_width": res["preview_width"],
+                "preview_height": res["preview_height"],
+                "mirror": mirror,
+                "count": res["regions"],
+                "pixels": res["pixels"],
+                "sensitivity": round(sens, 3),
+                "mode": mode_s,
+                "categories": cats,
+                "runtime": info["model_format"],
+                "provider": res.get("provider") or "",
+                "engine": "PURE Neg + film-dust + FibreNet",
+                "by_kind": res.get("by_kind") or {},
+                "stats": res.get("stats") or {},
+            }
+            flex = edits.get_flexedit(self.settings_list)
+            fx = effects.normalize_effects(flex.get("effects"))
+            fx["dust"]["enabled"] = True
+            fx["dust"]["ai"] = meta
+            flex["effects"] = fx
+            self.settings_list = edits.set_flexedit(self.settings_list, flex)
+            self._record_history("AI 强力除尘" if res["pixels"] else "AI 强力除尘（未发现瑕疵）")
+            self._render_preview()
+            self._ai_set_job(kind="detect", running=False, percent=100.0, stage="done",
+                             message="AI 强力除尘完成")
+            st = self.state()
+            if res["pixels"]:
+                st["toast"] = f"AI 强力除尘：检测并修复 {res['regions']} 处 / {res['pixels']} 像素"
+            else:
+                st["toast"] = "AI 未检测到明显灰尘、纤维或划痕"
+            return st
+        except Exception as exc:  # noqa: BLE001
+            detail = str(exc)
+            self._ai_set_job(kind="detect", running=False, percent=0.0, stage="error",
+                             message="AI 强力除尘失败", error=detail)
+            if isinstance(exc, ApiError):
+                raise
+            if isinstance(exc, ai_dust.AiDustError):
+                raise ApiError(detail, 500) from exc
+            raise
+
+    def dust_ai_clear(self) -> dict[str, Any]:
+        if self.settings_list is None:
+            raise ApiError("尚未打开任何照片", 409)
+        flex = edits.get_flexedit(self.settings_list)
+        fx = effects.normalize_effects(flex.get("effects"))
+        if not fx["dust"]["ai"]["id"] and not fx["dust"]["ai"]["enabled"]:
+            st = self.state()
+            st["toast"] = "当前没有 AI 除尘结果"
+            return st
+        fx["dust"]["ai"] = effects.default_ai_dust()
+        flex["effects"] = fx
+        self.settings_list = edits.set_flexedit(self.settings_list, flex)
+        self._record_history("清除 AI 强力除尘")
+        self._render_preview()
+        st = self.state()
+        st["toast"] = "已清除 AI 强力除尘结果（修复像素增量仍保留，可撤销恢复）"
+        return st
+
     def _refresh_raw_preview_geometry(self) -> None:
         """原片对比预览同步裁剪 / 拉直 / 透视：保留原始色调，仅套用几何变换以对齐成片画幅。"""
         base = self.raw_preview_base_u8
@@ -1544,7 +1853,7 @@ class AppState:
             out8 = density.pack_density(self.base_raw_preview, corr, 8, self.raw_max)
             if bool(desc.get("Mirror", False)):
                 out8 = out8[:, ::-1] if out8.ndim == 2 else out8[:, ::-1, :]
-            out8 = edits.apply_all(out8, self.settings_list)
+            out8 = edits.apply_all(out8, self.settings_list, mask_loader=self._load_ai_delta)
             if out8.ndim == 2:
                 out8 = np.repeat(out8[..., None], 3, axis=2)
             self._analysis_u8 = out8
@@ -1556,7 +1865,7 @@ class AppState:
             legacy_preview = self._legacy_raw(self.base_raw_preview)
             dev = pipeline.develop(legacy_preview, corr, mirror=bool(desc.get("Mirror", False)))
             out8 = pipeline.pack_output(dev, corr, 8)
-            out8 = edits.apply_all(out8, self.settings_list)
+            out8 = edits.apply_all(out8, self.settings_list, mask_loader=self._load_ai_delta)
             if out8.ndim == 2:
                 out8 = np.repeat(out8[..., None], 3, axis=2)
             self._analysis_u8 = out8
@@ -1596,7 +1905,7 @@ class AppState:
         out8 = density.pack_density(raw_live, corr, 8, self.raw_max)
         if bool(desc.get("Mirror", False)):
             out8 = out8[:, ::-1] if out8.ndim == 2 else out8[:, ::-1, :]
-        out8 = edits.apply_all(out8, self.settings_list)
+        out8 = edits.apply_all(out8, self.settings_list, mask_loader=self._load_ai_delta)
         if out8.ndim == 2:
             out8 = np.repeat(out8[..., None], 3, axis=2)
         self.preview_jpeg = encode_jpeg(out8, 82)
@@ -2023,7 +2332,7 @@ class AppState:
         flex = edits.get_flexedit(self.settings_list)
         orig = effects.normalize_effects(flex.get("effects"))
         work = copy.deepcopy(orig)
-        work["dust"] = {"enabled": True, "spots": []}
+        work["dust"] = {"enabled": True, "spots": [], "ai": effects.default_ai_dust()}
         work["grain"]["enabled"] = False
         flex["effects"] = work
         self.settings_list = edits.set_flexedit(self.settings_list, flex)
@@ -2031,7 +2340,8 @@ class AppState:
         spots = effects.detect_dust(self._analysis_u8, sensitivity, mode) if self._analysis_u8 is not None else []
         flex = edits.get_flexedit(self.settings_list)
         restored = copy.deepcopy(orig)
-        restored["dust"] = {"enabled": True, "spots": spots}
+        restored["dust"] = {"enabled": True, "spots": spots,
+                            "ai": copy.deepcopy(orig["dust"]["ai"])}
         flex["effects"] = restored
         self.settings_list = edits.set_flexedit(self.settings_list, flex)
         self._record_history("智能除尘" if spots else "智能除尘（未发现灰尘）")
@@ -2046,17 +2356,18 @@ class AppState:
             raise ApiError("尚未打开任何照片", 409)
         flex = edits.get_flexedit(self.settings_list)
         fx = effects.normalize_effects(flex.get("effects"))
-        if not fx["dust"]["spots"]:
+        ai = fx["dust"]["ai"]
+        if not fx["dust"]["spots"] and not ai["id"] and not ai["enabled"]:
             st = self.state()
             st["toast"] = "当前没有除尘结果"
             return st
-        fx["dust"] = {"enabled": True, "spots": []}
+        fx["dust"] = {"enabled": True, "spots": [], "ai": effects.default_ai_dust()}
         flex["effects"] = fx
         self.settings_list = edits.set_flexedit(self.settings_list, flex)
         self._record_history("清除智能除尘")
         self._render_preview()
         st = self.state()
-        st["toast"] = "已清除智能除尘结果"
+        st["toast"] = "已清除智能除尘结果（含 AI 强力除尘）"
         return st
 
     def rolls_save_current(self, name: Any) -> dict[str, Any]:
@@ -2065,7 +2376,7 @@ class AppState:
         corr, desc = self._current()
         flex = edits.get_flexedit(self.settings_list)
         fx_copy = copy.deepcopy(flex.get("effects") or effects.default_effects())
-        fx_copy["dust"] = {"enabled": True, "spots": []}
+        fx_copy["dust"] = {"enabled": True, "spots": [], "ai": effects.default_ai_dust()}
         try:
             entry, _rolls = rollmods.save_roll_preset(
                 self.root, str(name or ""), copy.deepcopy(corr), copy.deepcopy(desc),
@@ -2366,7 +2677,7 @@ class AppState:
             packed = density.pack_density(raw_full, corr, actual_bits, self.raw_max)
             if mirror:
                 packed = packed[:, ::-1] if packed.ndim == 2 else packed[:, ::-1, :]
-            packed = edits.apply_all(packed, self.settings_list)
+            packed = edits.apply_all(packed, self.settings_list, mask_loader=self._load_ai_delta)
             gray = packed.ndim == 2
             icc = srgb_icc() if (out_space == "sRGB" and not gray) else b""
             if out_space == "sRGB":
@@ -2381,7 +2692,7 @@ class AppState:
             out_space = "legacy"
             dev = pipeline.develop(self._legacy_raw(raw_full), corr, mirror=mirror)
             packed = pipeline.pack_output(dev, corr, actual_bits)
-            packed = edits.apply_all(packed, self.settings_list)
+            packed = edits.apply_all(packed, self.settings_list, mask_loader=self._load_ai_delta)
             icc = srgb_icc()
             gray = packed.ndim == 2
         suffix = "." + ("tif" if fmt == "tif" else fmt)
@@ -2612,6 +2923,7 @@ class AppState:
             "last_export": self.last_export,
             "startup_error": self.startup_error,
             "project_root": str(self.root),
+            "ai_dust": self.ai_dust_status(),
         }
 
 
@@ -2725,6 +3037,8 @@ class Handler(BaseHTTPRequestHandler):
             self._serve_static(rel)
         elif path == "/api/state":
             self._json(st.state())
+        elif path == "/api/dust/ai/status":
+            self._json(st.ai_dust_status())
         elif path == "/api/system-theme":
             self._json({"system_dark": system_prefers_dark()})
         elif path == "/api/preview.jpg":
@@ -2868,6 +3182,18 @@ class Handler(BaseHTTPRequestHandler):
             self._json(st.dust_detect(body.get("sensitivity", 50), str(body.get("mode") or "both")))
         elif path == "/api/dust/clear":
             self._json(st.dust_clear())
+        elif path == "/api/dust/ai/install":
+            self._json(st.dust_ai_install(force=bool(body.get("force", False))))
+        elif path == "/api/dust/ai/update":
+            self._json(st.dust_ai_update())
+        elif path == "/api/dust/ai/check-update":
+            self._json(st.dust_ai_check_update(force=bool(body.get("force", True))))
+        elif path == "/api/dust/ai/detect":
+            self._json(st.dust_ai_detect(body.get("sensitivity", 1.0),
+                                         body.get("mode", "auto"),
+                                         body.get("categories")))
+        elif path == "/api/dust/ai/clear":
+            self._json(st.dust_ai_clear())
         elif path == "/api/preset":
             self._json(st.apply_preset(str(body.get("id", ""))))
         elif path == "/api/auto-levels":

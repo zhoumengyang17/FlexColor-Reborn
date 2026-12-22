@@ -29,7 +29,9 @@ CSC_CANDIDATES = [
 ]
 
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fcr import __version__  # noqa: E402
+from prepare_ai_bundle import prepare_bundle  # noqa: E402
 
 
 def find_csc() -> Path:
@@ -74,14 +76,14 @@ def sync_csharp_versions() -> None:
             print(f"synced {name} -> {__version__}")
 
 
-def build_pyinstaller() -> None:
+def build_pyinstaller(bundle_components: Path | None = None) -> None:
     root = str(ROOT)
     pyi_python = BUILD / "venv" / "Scripts" / "python.exe"
     py = str(pyi_python) if pyi_python.is_file() else sys.executable
     icon = ROOT / "assets" / "flexcolor_reborn.ico"
     if not icon.is_file():
         run([sys.executable, str(ROOT / "tools" / "make_icon.py")])
-    run([
+    args = [
         py, "-m", "PyInstaller", "--noconfirm", "--clean", "--windowed", "--noupx",
         "--name", "FlexColorReborn",
         "--icon", str(icon),
@@ -95,7 +97,12 @@ def build_pyinstaller() -> None:
         "--add-data", f"{root}\\examples\\demo_848.scan.json;seed/examples",
         "--exclude-module", "tkinter",
         str(ROOT / "tools" / "desktop_entry.py"),
-    ], timeout=900)
+    ]
+    if bundle_components is not None:
+        args[args.index("--exclude-module"):args.index("--exclude-module")] = [
+            "--add-data", f"{bundle_components};seed/components",
+        ]
+    run(args, timeout=900)
 
 
 def compile_uninstaller(csc: Path) -> Path:
@@ -167,12 +174,25 @@ def compile_setup(csc: Path, payload: Path) -> Path:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--build-pyi", action="store_true", help="先重新执行 PyInstaller 打包")
+    ap.add_argument("--no-bundle-ai", action="store_true", help="不把 AI 除尘三件套离线组件打进安装包")
     args = ap.parse_args()
     INST_DIR.mkdir(parents=True, exist_ok=True)
     sync_csharp_versions()
     csc = find_csc()
-    if args.build_pyi or not (PYI_DIST / "FlexColorReborn.exe").is_file():
-        build_pyinstaller()
+    bundle_components: Path | None = None
+    if not args.no_bundle_ai:
+        bundle_root = prepare_bundle(verbose=True)
+        bundle_components = bundle_root / "components"
+    bundled_seed = PYI_DIST / "_internal" / "seed" / "components"
+    bundled_marker = any(bundled_seed.glob("pureneg-active-*.json")) if bundled_seed.is_dir() else False
+    need_pyi = (
+        args.build_pyi
+        or not (PYI_DIST / "FlexColorReborn.exe").is_file()
+        or (bundle_components is not None and not bundled_marker)
+        or (bundle_components is None and bundled_seed.is_dir())
+    )
+    if need_pyi:
+        build_pyinstaller(bundle_components)
     uninstaller = compile_uninstaller(csc)
     payload = build_payload(uninstaller)
     setup = compile_setup(csc, payload)

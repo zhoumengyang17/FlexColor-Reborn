@@ -13,7 +13,9 @@ Windows（PyInstaller onedir）由 `FlexColorReborn.exe` 调用；macOS 由
 from __future__ import annotations
 
 import ctypes
+import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -137,8 +139,67 @@ def _log(home: Path, message: str) -> None:
         pass
 
 
+def _component_release_rank(tag: object) -> tuple[int, str]:
+    m = re.match(r"^pureneg-([0-9a-fA-F]{7,40})-v(\d+)$", str(tag or "").strip())
+    if m:
+        return (int(m.group(2)), m.group(1).lower())
+    return (0, str(tag or ""))
+
+
+def _seed_bundled_components(seed: Path, data: Path) -> None:
+    """把安装包内置的 AI 除尘组件释放到可写数据目录；不覆盖用户已更新的版本。"""
+    src = seed / "components"
+    if not src.is_dir():
+        return
+    dst = data / "components"
+    dst.mkdir(parents=True, exist_ok=True)
+    for ptr in sorted(src.glob("pureneg-active-*.json")):
+        try:
+            meta = json.loads(ptr.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            continue
+        if not isinstance(meta, dict):
+            continue
+        name = str(meta.get("dir") or "")
+        if not name or name in (".", "..") or Path(name).name != name:
+            continue
+        comp_src = src / name
+        if not comp_src.is_dir():
+            continue
+        comp_dst = dst / name
+        if not comp_dst.exists():
+            tmp = dst / f".seed-{name}-{os.getpid()}"
+            if tmp.exists():
+                shutil.rmtree(tmp, ignore_errors=True)
+            try:
+                shutil.copytree(comp_src, tmp)
+                os.replace(tmp, comp_dst)
+            finally:
+                if tmp.exists():
+                    shutil.rmtree(tmp, ignore_errors=True)
+        cur_ptr = dst / ptr.name
+        activate = not cur_ptr.is_file()
+        cur_meta: dict[str, object] = {}
+        if cur_ptr.is_file():
+            try:
+                loaded = json.loads(cur_ptr.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    cur_meta = loaded
+            except Exception:  # noqa: BLE001
+                cur_meta = {}
+            cur_dir = str(cur_meta.get("dir") or "")
+            if not cur_dir or not (dst / cur_dir).is_dir():
+                activate = True
+            elif _component_release_rank(meta.get("release")) > _component_release_rank(cur_meta.get("release")):
+                activate = True
+        if activate:
+            tmp_ptr = dst / f".{ptr.name}.{os.getpid()}.tmp"
+            shutil.copy2(ptr, tmp_ptr)
+            os.replace(tmp_ptr, cur_ptr)
+
+
 def prepare_data_root(seed: Path, home: Path) -> Path:
-    """准备可写的用户数据目录，并在首次运行时释放内置示例。"""
+    """准备可写的用户数据目录，并在首次运行时释放内置示例与 AI 组件。"""
     data = home / "data"
     for sub in ("assets", "examples", "out"):
         (data / sub).mkdir(parents=True, exist_ok=True)
@@ -150,6 +211,7 @@ def prepare_data_root(seed: Path, home: Path) -> Path:
     for src, dst in copies:
         if src.is_file() and not dst.exists():
             shutil.copy2(src, dst)
+    _seed_bundled_components(seed, data)
     return data
 
 

@@ -19,6 +19,10 @@ htmlcov/
 out/*
 !out/.gitkeep
 firmware/
+# AI 强力除尘组件（源码仓库不入库；构建安装包时由 tools/prepare_ai_bundle.py 注入 seed/components）
+components/
+# AI 除尘像素增量缓存（随各照片的非破坏设置引用，不入库）
+dust_masks/
 
 # 临时文件
 *.tmp

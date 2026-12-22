@@ -114,7 +114,7 @@ Photoshop 的色阶（Levels）与曲线（Curves）都提供黑、灰、白三�
 
 - **NamiColor 版本**：有用户下载到 `NamiColor_dev.c` 源码并改名成 `.dctl` 报错；作者提示搜索 “namicolor release” 下载发布版，DCTL 都放 DaVinci 的 LUT 文件夹，Windows / macOS 通用。本软件不需要安装 DCTL；这是使用外部 Resolve 工作流时的注意事项。
 - **DaVinci 分辨率**：自定义 6000×4000 时间线会自动跳回 4K，作者认为可能是版本限制。本软件是本地原生处理，不受 Resolve 时间线分辨率限制，但大图全尺寸导出仍受本机内存与耗时影响。
-- **macOS 版 FlexColor**：作者未在 macOS 26 装过 Mac 版 FlexColor，无法确认；本软件当前提供 Windows 本地安装包，未提供 macOS 构建。
+- **macOS 版 FlexColor**：作者未在 macOS 26 装过 Mac 版 FlexColor，无法确认；本软件提供 Windows 安装包与 macOS arm64 / x64 原生构建（ad-hoc 签名）。
 - **BMP / 练习素材**：评论区有人询问 BMP 格式与翻拍 RAW 练习素材，作者未给出可用答复；本软件不接受 BMP，也不把未证实的格式当成支持范围。
 - **作者置顶评论**：贴有“去色罩新流程视频”短链 <http://xhslink.com/o/25WtmB0bpd3> 与 5207 样片；本说明以正文、8 张配图和 104 条评论文字为依据，未把未观看视频中的细节算作依据。
 

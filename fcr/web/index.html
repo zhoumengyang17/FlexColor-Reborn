@@ -1231,12 +1231,61 @@
             <p class="hint">本地启发式检测：在去颗粒预览上用局部背景差分找细小亮斑 / 暗斑，记录归一化坐标与半径后用径向环带均值修补；参数记入非破坏调整栈，可撤销 / 重做 / 快照。检测结果按当前画幅坐标保存，裁剪或镜头校正后建议重新检测。</p>
           </fieldset>
 
+          <fieldset class="grp" id="grp-ai-dust">
+            <legend>AI 强力除尘 <small>PURE Neg · film-dust · FibreNet</small></legend>
+            <div class="fact"><span>组件状态</span><b id="ai-dust-state">未安装（首次约 86 MB）</b></div>
+            <div class="fact"><span>已装版本</span><b id="ai-dust-version">—</b></div>
+            <div class="fact"><span>更新状态</span><b id="ai-dust-update">—</b></div>
+            <div class="fact"><span>推理后端</span><b id="ai-dust-engine">—</b></div>
+            <p class="hint" id="ai-dust-install-hint">正常安装版已内置离线组件；若此处显示未安装，可点击「安装 AI 组件」在线下载约 86 MB（PURE Neg + film-dust + OpenRevelare 跨平台运行时）。组件每次启动及运行期间每 6 小时自动检查上游更新，校验 SHA-256 并在独立目录自检通过后才原子切换，失败保留当前版本。</p>
+            <div class="dual-actions">
+              <button type="button" class="btn small accent requires-file" id="btn-ai-install" title="首次使用请先安装 AI 强力除尘组件">安装 AI 组件（约 86 MB）</button>
+              <button type="button" class="btn small" id="btn-ai-reinstall" hidden title="重新下载并校验组件">修复 / 重装组件</button>
+              <button type="button" class="btn small accent" id="btn-ai-update" hidden title="下载并安装上游最新组件发行版">更新到最新版</button>
+              <button type="button" class="btn small" id="btn-ai-check" hidden title="立即检查上游组件发行版更新">检查更新</button>
+              <button type="button" class="btn small" id="btn-ai-clear">清除 AI 结果</button>
+            </div>
+            <div class="param">
+              <div class="param-head"><label for="ai-dust-sens">AI 检测灵敏度 <small>50%–200%，越高越积极</small></label><span class="val" id="ai-dust-sens-val">100%</span></div>
+              <input type="range" id="ai-dust-sens" class="requires-file" min="50" max="200" step="5" value="100">
+            </div>
+            <div class="param">
+              <div class="param-head"><label>瑕疵极性 <small>auto 自动判断亮尘 / 暗尘</small></label></div>
+              <div class="seg tiny" id="ai-dust-mode-seg">
+                <button type="button" data-ai-mode="auto" class="active">自动</button>
+                <button type="button" data-ai-mode="bright">亮色瑕疵</button>
+                <button type="button" data-ai-mode="dark">暗色瑕疵</button>
+              </div>
+            </div>
+            <div class="param">
+              <div class="param-head"><label>识别类型 <small>像素级检测 + 真实修补纹理</small></label></div>
+              <div class="check-row ai-checks">
+                <label class="chk"><input type="checkbox" class="ai-cat requires-file" value="dust" checked><span>灰尘点</span></label>
+                <label class="chk"><input type="checkbox" class="ai-cat requires-file" value="fibers" checked><span>纤维 / 毛发</span></label>
+                <label class="chk"><input type="checkbox" class="ai-cat requires-file" value="scratches" checked><span>划痕</span></label>
+                <label class="chk"><input type="checkbox" class="ai-cat requires-file" value="patches" checked><span>亮色斑块</span></label>
+              </div>
+            </div>
+            <div class="check-row"><label class="chk"><input type="checkbox" id="ai-dust-enabled"><span>启用 AI 除尘增量（可随时开关对比）</span></label></div>
+            <div class="dual-actions">
+              <button type="button" class="btn small accent requires-file" id="btn-ai-detect" title="首次使用请先点击「安装 AI 组件」">AI 检测并修复</button>
+            </div>
+            <div class="ai-progress" id="ai-dust-progress-wrap" hidden>
+              <div class="ai-progress-track"><div class="ai-progress-fill" id="ai-dust-progress-fill"></div></div>
+              <div class="ai-progress-text" id="ai-dust-progress-text">准备中…</div>
+            </div>
+            <div class="fact"><span>AI 修复结果</span><b id="ai-dust-summary">未运行</b></div>
+            <div class="fact"><span>瑕疵分类</span><b id="ai-dust-detail">—</b></div>
+            <p class="hint" id="ai-dust-hint">PURE Neg + film-dust + FibreNet：全分辨率检测灰尘、纤维、划痕与亮斑，用 film-dust 修补器生成真实像素修补纹理，只把缺陷像素增量写入非破坏调整栈；调整去色罩、裁切、透视、导出都会自动复用，可随时开关、清除、撤销。</p>
+          </fieldset>
+
           <div class="btn-row">
             <button type="button" class="btn small wide" id="btn-fx-reset">重置全部特效</button>
           </div>
           <div class="note-card">
             <b>参考与边界</b>
             <p>本面板借鉴了 DxO Nik Collection 6（Analog Efex 的颗粒 / 暗角、Color Efex 的 HSL / Structure / Glow、Silver Efex 的滤镜黑白、Dfine 的除尘、Perspective 的镜头校正）的公开功能分类，以及 GitHub 上 darktable / RawTherapee / ART / mini-film 的公开算法思路；全部为本项目用 NumPy + Pillow 独立实现，不依赖也不包含任何 DxO 代码或模型。</p>
+            <p id="ai-dust-license-note">AI 强力除尘组件（PURE Neg、film-dust 与 OpenRevelare 模型宿主跨平台运行时）已随安装包内置，解压后约 210 MB，可离线使用；PURE Neg 与 film-dust 采用 MIT 许可，OpenRevelare 模型宿主采用 GPL-3.0 许可，许可文本与第三方声明随组件保存在 components 目录与安装包文档中。仍支持从上游官方发行版自动更新。</p>
           </div>
         </section>
 

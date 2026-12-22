@@ -23,7 +23,9 @@ BUILD = ROOT / ".build"
 DIST = ROOT / "dist"
 
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fcr import __version__  # noqa: E402
+from prepare_ai_bundle import prepare_bundle  # noqa: E402
 
 
 def run(cmd: list[str], *, timeout: int = 900) -> None:
@@ -38,12 +40,13 @@ def pyi_python() -> str:
     return str(cand) if cand.is_file() else sys.executable
 
 
-def common_args(name: str, distpath: Path, workpath: Path) -> list[str]:
+def common_args(name: str, distpath: Path, workpath: Path,
+                bundle_components: Path | None = None) -> list[str]:
     root = str(ROOT)
     icon = ROOT / "assets" / "flexcolor_reborn.ico"
     if not icon.is_file():
         run([sys.executable, str(ROOT / "tools" / "make_icon.py")])
-    return [
+    args = [
         pyi_python(), "-m", "PyInstaller", "--noconfirm", "--clean", "--windowed", "--noupx",
         "--name", name,
         "--icon", str(icon),
@@ -55,16 +58,20 @@ def common_args(name: str, distpath: Path, workpath: Path) -> list[str]:
         "--add-data", f"{root}\\assets\\demo_scene.jpg;seed/assets",
         "--add-data", f"{root}\\examples\\demo_848.fff;seed/examples",
         "--add-data", f"{root}\\examples\\demo_848.scan.json;seed/examples",
-        "--exclude-module", "tkinter",
     ]
+    if bundle_components is not None:
+        args += ["--add-data", f"{bundle_components};seed/components"]
+    args += ["--exclude-module", "tkinter"]
+    return args
 
 
-def build_onedir_folder() -> Path:
+def build_onedir_folder(bundle_components: Path | None = None) -> Path:
     distpath = BUILD / "pyi_portable_dist"
     workpath = BUILD / "pyi_portable_build"
     if distpath.exists():
         shutil.rmtree(distpath)
-    run(common_args("FlexColorReborn", distpath, workpath) + [str(ROOT / "tools" / "desktop_entry.py")])
+    run(common_args("FlexColorReborn", distpath, workpath, bundle_components)
+        + [str(ROOT / "tools" / "desktop_entry.py")])
 
     name = f"FlexColor_Reborn_Portable_v{__version__}"
     out_dir = DIST / name
@@ -111,14 +118,14 @@ def build_onedir_folder() -> Path:
     return out_dir
 
 
-def build_onefile() -> Path:
+def build_onefile(bundle_components: Path | None = None) -> Path:
     distpath = BUILD / "pyi_onefile_dist"
     workpath = BUILD / "pyi_onefile_build"
     if distpath.exists():
         shutil.rmtree(distpath)
     marker = BUILD / "portable.flag"
     marker.write_text(f"FlexColor Reborn Portable {__version__}\n", encoding="utf-8")
-    args = common_args("FlexColorRebornOne", distpath, workpath)
+    args = common_args("FlexColorRebornOne", distpath, workpath, bundle_components)
     args = args[:args.index("--name")] + ["--onefile"] + args[args.index("--name"):]
     args += ["--add-data", f"{marker};.", str(ROOT / "tools" / "desktop_entry.py")]
     run(args)
@@ -141,12 +148,16 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--skip-onedir", action="store_true", help="只构建单文件便携版")
     ap.add_argument("--skip-onefile", action="store_true", help="只构建文件夹/压缩包便携版")
+    ap.add_argument("--no-bundle-ai", action="store_true", help="不把 AI 除尘三件套离线组件打进便携版")
     args = ap.parse_args()
     DIST.mkdir(parents=True, exist_ok=True)
+    bundle_components: Path | None = None
+    if not args.no_bundle_ai:
+        bundle_components = prepare_bundle(verbose=True) / "components"
     if not args.skip_onedir:
-        build_onedir_folder()
+        build_onedir_folder(bundle_components)
     if not args.skip_onefile:
-        exe = build_onefile()
+        exe = build_onefile(bundle_components)
         print("sha256", exe.name, sha256(exe))
     return 0
 
