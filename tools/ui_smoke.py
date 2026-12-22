@@ -602,11 +602,12 @@ class Runner:
             self.shot(cdp, "22_density_gray_point.png")
 
             # 灰点拖动实时预览：按住画面移动灰点 → 半分辨率预览实时刷新；松开回全分辨率并保持取样模式
-            def mouse_ev(kind, x, y, buttons):
+            def mouse_ev(kind, x, y, buttons, modifiers=0):
                 cdp.call("Input.dispatchMouseEvent", {
                     "type": kind, "x": x, "y": y,
                     "button": "left" if kind in ("mousePressed", "mouseReleased") else "none",
                     "buttons": buttons, "clickCount": 1 if kind != "mouseMoved" else 0,
+                    "modifiers": modifiers,
                 })
 
             drag_rect = cdp.js("""(() => { const r = document.querySelector('#img-developed').getBoundingClientRect();
@@ -834,7 +835,250 @@ class Runner:
             z3 = cdp.js("document.querySelector('#zoom-value').textContent.trim()")
             zs3 = cdp.js("document.querySelector('#status-zoom').textContent.trim()")
             self.check("查看缩放：实际像素 / 放大 / 适应窗口",
-                       "100%" in z1 and "125%" in z2 and "适应" in zs3 and "%" in z3, f"{z1} -> {z2} -> {z3} / {zs3}")
+                       "100%" in z1 and "120%" in z2 and "适应" in zs3 and "%" in z3, f"{z1} -> {z2} -> {z3} / {zs3}")
+
+            # 缩小体验：连续点击缩小不硬跳；可平滑缩到低于适应比例，滑块可任意缩放
+            cdp.js("document.querySelector('#zoom-seg button[data-zoom=\"fit\"]').click()")
+            time.sleep(0.12)
+            fit_now = cdp.js("parseFloat(document.querySelector('#zoom-value').textContent)")
+            cdp.js("document.querySelector('#zoom-seg button[data-zoom=\"actual\"]').click()")
+            cdp.js("document.querySelector('#btn-zoom-in').click()")
+            time.sleep(0.1)
+            shrink_pcts = []
+            for _ in range(4):
+                cdp.js("document.querySelector('#btn-zoom-out').click()")
+                time.sleep(0.08)
+                shrink_pcts.append(cdp.js("parseFloat(document.querySelector('#zoom-value').textContent)"))
+            shrink_ui = cdp.js("""(() => ({
+              pct: parseFloat(document.querySelector('#zoom-value').textContent),
+              status: document.querySelector('#status-zoom').textContent.trim(),
+              fitActive: document.querySelector('#zoom-seg button[data-zoom="fit"]').classList.contains('active'),
+              slider: document.querySelector('#zoom-slider').value,
+              centered: (() => { const im=document.querySelector('#img-developed').getBoundingClientRect();
+                const sc=document.querySelector('#viewport-scroll').getBoundingClientRect();
+                return Math.abs((im.left+im.width/2)-(sc.left+sc.width/2)) < 4 && Math.abs((im.top+im.height/2)-(sc.top+sc.height/2)) < 4; })(),
+            }))()""")
+            cdp.js("(()=>{const s=document.querySelector('#zoom-slider'); s.value='150'; s.dispatchEvent(new Event('input',{bubbles:true}));})()")
+            time.sleep(0.12)
+            slider_pct = cdp.js("parseFloat(document.querySelector('#zoom-value').textContent)")
+            self.check("缩小体验：连续平滑缩小（不硬跳），可缩到低于适应比例并保持居中，缩放滑块可调 150%",
+                       shrink_pcts[0] < 120 and shrink_pcts[1] < shrink_pcts[0] and shrink_pcts[2] < shrink_pcts[1]
+                       and shrink_ui["pct"] < fit_now and not shrink_ui["fitActive"] and "适应" not in shrink_ui["status"]
+                       and shrink_ui["centered"] and abs(int(shrink_ui["slider"]) - round(shrink_ui["pct"])) <= 1
+                       and abs(slider_pct - 150) <= 1,
+                       f"fit={fit_now}% steps={shrink_pcts} ui={shrink_ui} slider={slider_pct}")
+
+            # 直接框选放大：在画面上拖出选框，松开后放大到选框并居中
+            cdp.js("document.querySelector('#zoom-seg button[data-zoom=\"fit\"]').click()")
+            time.sleep(0.15)
+            fit_pct = cdp.js("parseFloat(document.querySelector('#zoom-value').textContent)")
+            box_r = cdp.js("""(() => { const r = document.querySelector('#img-developed').getBoundingClientRect();
+              return {x: r.left, y: r.top, w: r.width, h: r.height}; })()""")
+            bx0 = box_r["x"] + box_r["w"] * 0.30
+            by0 = box_r["y"] + box_r["h"] * 0.35
+            bx1 = box_r["x"] + box_r["w"] * 0.55
+            by1 = box_r["y"] + box_r["h"] * 0.60
+            mouse_ev("mouseMoved", bx0, by0, 0)
+            mouse_ev("mousePressed", bx0, by0, 1)
+            time.sleep(0.05)
+            mouse_ev("mouseMoved", (bx0 + bx1) / 2, (by0 + by1) / 2, 1)
+            mouse_ev("mouseMoved", bx1, by1, 1)
+            time.sleep(0.12)
+            mq_ui = cdp.js("""(() => {
+              const m = document.querySelector('#zoom-marquee');
+              const l = document.querySelector('#zoom-marquee-label');
+              return {hidden: m.hidden, w: m.offsetWidth, h: m.offsetHeight, label: l.textContent.trim()};
+            })()""")
+            self.shot(cdp, "23_zoom_marquee.png")
+            mouse_ev("mouseReleased", bx1, by1, 0)
+            time.sleep(0.25)
+            zbox = cdp.js("""(() => {
+              const img = document.querySelector('#img-developed').getBoundingClientRect();
+              const scEl = document.querySelector('#viewport-scroll');
+              const sc = scEl.getBoundingClientRect();
+              const cx = img.left + img.width * 0.425;
+              const cy = img.top + img.height * 0.475;
+              return {
+                pct: parseFloat(document.querySelector('#zoom-value').textContent),
+                marqueeHidden: document.querySelector('#zoom-marquee').hidden,
+                actualActive: document.querySelector('#zoom-seg button[data-zoom="actual"]').classList.contains('active'),
+                dx: Math.abs(cx - (sc.left + sc.width / 2)),
+                dy: Math.abs(cy - (sc.top + sc.height / 2)),
+                scrollLeft: scEl.scrollLeft, scrollTop: scEl.scrollTop,
+              };
+            })()""")
+            self.check("画布框选放大：拖动显示选区与目标倍率，松开后放大并居中到框选区域",
+                       not mq_ui["hidden"] and mq_ui["w"] > 20 and mq_ui["h"] > 20
+                       and mq_ui["label"].endswith("%")
+                       and zbox["pct"] > fit_pct + 20 and zbox["marqueeHidden"]
+                       and zbox["actualActive"] and zbox["dx"] < 40 and zbox["dy"] < 40
+                       and (zbox["scrollLeft"] > 0 or zbox["scrollTop"] > 0),
+                       f"fit={fit_pct}% marquee={mq_ui} box={zbox}")
+            self.shot(cdp, "24_zoom_box_result.png")
+
+            # 放大后画布可平移：左键直接拖动平移（无需空格），光标为抓取手形
+            direct_before = cdp.js("""(() => {
+              const s = document.querySelector('#viewport-scroll');
+              const w = document.querySelector('#canvas-wrap');
+              return {l: s.scrollLeft, t: s.scrollTop,
+                canPan: document.body.classList.contains('canvas-pannable'),
+                cursor: getComputedStyle(w).cursor}; })()""")
+            vp_r = cdp.js("""(() => { const r = document.querySelector('#viewport-scroll').getBoundingClientRect();
+              return {x: r.left, y: r.top, w: r.width, h: r.height}; })()""")
+            dcx = vp_r["x"] + vp_r["w"] * 0.55
+            dcy = vp_r["y"] + vp_r["h"] * 0.58
+            mouse_ev("mouseMoved", dcx, dcy, 0)
+            mouse_ev("mousePressed", dcx, dcy, 1)
+            time.sleep(0.05)
+            mouse_ev("mouseMoved", dcx - 80, dcy - 50, 1)
+            time.sleep(0.1)
+            direct_panning = cdp.js("document.body.classList.contains('canvas-panning')")
+            mouse_ev("mouseReleased", dcx - 80, dcy - 50, 0)
+            time.sleep(0.12)
+            direct_after = cdp.js("""(() => {
+              const s = document.querySelector('#viewport-scroll');
+              const w = document.querySelector('#canvas-wrap');
+              return {l: s.scrollLeft, t: s.scrollTop,
+                canPan: document.body.classList.contains('canvas-pannable'),
+                panning: document.body.classList.contains('canvas-panning'),
+                cursor: getComputedStyle(w).cursor}; })()""")
+            self.check("放大后左键直接拖动平移：无需空格，画面随手势移动，松开恢复抓手光标",
+                       direct_before["canPan"] and direct_before["cursor"] == "grab"
+                       and direct_panning and not direct_after["panning"] and direct_after["canPan"]
+                       and direct_after["cursor"] == "grab"
+                       and abs((direct_after["l"] - direct_before["l"]) - 80) <= 4
+                       and abs((direct_after["t"] - direct_before["t"]) - 50) <= 4,
+                       f"before={direct_before} after={direct_after} panning={direct_panning}")
+
+            # 空格 + 拖动平移放大后的画面
+            pan_before = cdp.js("""(() => { const s = document.querySelector('#viewport-scroll');
+              return {l: s.scrollLeft, t: s.scrollTop}; })()""")
+            cdp.call("Input.dispatchKeyEvent", {
+                "type": "rawKeyDown", "key": " ", "code": "Space",
+                "windowsVirtualKeyCode": 32, "nativeVirtualKeyCode": 32,
+            })
+            time.sleep(0.08)
+            pan_ready = cdp.js("document.body.classList.contains('pan-ready')")
+            pcx = box_r["x"] + box_r["w"] * 0.5
+            pcy = box_r["y"] + box_r["h"] * 0.5
+            mouse_ev("mouseMoved", pcx, pcy, 0)
+            mouse_ev("mousePressed", pcx, pcy, 1)
+            time.sleep(0.05)
+            mouse_ev("mouseMoved", pcx - 70, pcy - 45, 1)
+            time.sleep(0.1)
+            panning_cls = cdp.js("document.body.classList.contains('canvas-panning')")
+            mouse_ev("mouseReleased", pcx - 70, pcy - 45, 0)
+            cdp.call("Input.dispatchKeyEvent", {
+                "type": "keyUp", "key": " ", "code": "Space",
+                "windowsVirtualKeyCode": 32, "nativeVirtualKeyCode": 32,
+            })
+            time.sleep(0.12)
+            pan_after = cdp.js("""(() => { const s = document.querySelector('#viewport-scroll');
+              return {l: s.scrollLeft, t: s.scrollTop,
+                ready: document.body.classList.contains('pan-ready'),
+                panning: document.body.classList.contains('canvas-panning')}; })()""")
+            self.check("空格 + 拖动平移：放大后的画面随手势滚动，松开恢复抓手光标",
+                       pan_ready and panning_cls and not pan_after["ready"] and not pan_after["panning"]
+                       and abs((pan_after["l"] - pan_before["l"]) - 70) <= 4
+                       and abs((pan_after["t"] - pan_before["t"]) - 45) <= 4,
+                       f"before={pan_before} after={pan_after} ready={pan_ready} panning={panning_cls}")
+
+            # 放大后 Shift + 拖动仍可框选放大，不触发平移
+            shift_before = cdp.js("""(() => {
+              const s = document.querySelector('#viewport-scroll');
+              const r = s.getBoundingClientRect();
+              return {l: s.scrollLeft, t: s.scrollTop,
+                pct: parseFloat(document.querySelector('#zoom-value').textContent),
+                x: r.left, y: r.top, w: r.width, h: r.height}; })()""")
+            sbx0 = shift_before["x"] + shift_before["w"] * 0.32
+            sby0 = shift_before["y"] + shift_before["h"] * 0.38
+            sbx1 = shift_before["x"] + shift_before["w"] * 0.62
+            sby1 = shift_before["y"] + shift_before["h"] * 0.66
+            mouse_ev("mouseMoved", sbx0, sby0, 0, 8)
+            mouse_ev("mousePressed", sbx0, sby0, 1, 8)
+            time.sleep(0.05)
+            mouse_ev("mouseMoved", sbx1, sby1, 1, 8)
+            time.sleep(0.1)
+            shift_mq_visible = cdp.js("!document.querySelector('#zoom-marquee').hidden && document.body.classList.contains('zoom-dragging')")
+            mouse_ev("mouseReleased", sbx1, sby1, 0, 8)
+            time.sleep(0.25)
+            shift_after = cdp.js("""(() => ({
+              pct: parseFloat(document.querySelector('#zoom-value').textContent),
+              marqueeHidden: document.querySelector('#zoom-marquee').hidden,
+              dragging: document.body.classList.contains('zoom-dragging'),
+              canPan: document.body.classList.contains('canvas-pannable'),
+              cursor: getComputedStyle(document.querySelector('#canvas-wrap')).cursor,
+            }))()""")
+            self.check("放大后 Shift + 拖动框选放大：显示选框并进一步放大，松开恢复抓手光标",
+                       shift_mq_visible and not shift_after["dragging"] and shift_after["marqueeHidden"]
+                       and shift_after["pct"] > shift_before["pct"] + 5
+                       and shift_after["canPan"] and shift_after["cursor"] == "grab",
+                       f"before={shift_before['pct']}% after={shift_after} mq={shift_mq_visible}")
+
+            # 滚轮以指针为锚点缩放；缩回适应窗口
+            cdp.js("document.querySelector('#zoom-seg button[data-zoom=\"fit\"]').click()")
+            time.sleep(0.15)
+            fit_pct2 = cdp.js("parseFloat(document.querySelector('#zoom-value').textContent)")
+            wheel_r = cdp.js("""(() => { const r = document.querySelector('#img-developed').getBoundingClientRect();
+              return {x: r.left, y: r.top, w: r.width, h: r.height}; })()""")
+            wx = wheel_r["x"] + wheel_r["w"] * 0.35
+            wy = wheel_r["y"] + wheel_r["h"] * 0.40
+            cdp.call("Input.dispatchMouseEvent", {
+                "type": "mouseWheel", "x": wx, "y": wy, "deltaX": 0, "deltaY": -240,
+            })
+            time.sleep(0.25)
+            zwheel = cdp.js("""(() => {
+              const img = document.querySelector('#img-developed').getBoundingClientRect();
+              return {
+                pct: parseFloat(document.querySelector('#zoom-value').textContent),
+                px: img.left + img.width * 0.35, py: img.top + img.height * 0.40,
+              };
+            })()""")
+            cdp.call("Input.dispatchMouseEvent", {
+                "type": "mouseWheel", "x": wx, "y": wy, "deltaX": 0, "deltaY": 240,
+            })
+            time.sleep(0.2)
+            zwheel_back = cdp.js("""(() => ({
+              fitActive: document.querySelector('#zoom-seg button[data-zoom="fit"]').classList.contains('active'),
+              status: document.querySelector('#status-zoom').textContent.trim(),
+            }))()""")
+            self.check("滚轮缩放：以鼠标位置为锚点放大，反向滚轮回到适应窗口",
+                       zwheel["pct"] > fit_pct2 * 1.2
+                       and abs(zwheel["px"] - wx) <= 20 and abs(zwheel["py"] - wy) <= 20
+                       and zwheel_back["fitActive"] and "适应" in zwheel_back["status"],
+                       f"fit={fit_pct2}% wheel={zwheel} cursor=({wx:.1f},{wy:.1f}) back={zwheel_back}")
+
+            # 双击切换适应 / 100%
+            def dbl_click_at(x, y):
+                for cc in (1, 2):
+                    cdp.call("Input.dispatchMouseEvent", {
+                        "type": "mousePressed", "x": x, "y": y, "button": "left",
+                        "buttons": 1, "clickCount": cc,
+                    })
+                    cdp.call("Input.dispatchMouseEvent", {
+                        "type": "mouseReleased", "x": x, "y": y, "button": "left",
+                        "buttons": 0, "clickCount": cc,
+                    })
+            dbl_r = cdp.js("""(() => { const r = document.querySelector('#img-developed').getBoundingClientRect();
+              return {x: r.left + r.width * 0.5, y: r.top + r.height * 0.5}; })()""")
+            dbl_click_at(dbl_r["x"], dbl_r["y"])
+            time.sleep(0.2)
+            dbl_ui = cdp.js("""(() => ({
+              pct: parseFloat(document.querySelector('#zoom-value').textContent),
+              fitActive: document.querySelector('#zoom-seg button[data-zoom="fit"]').classList.contains('active'),
+            }))()""")
+            dbl_r2 = cdp.js("""(() => { const r = document.querySelector('#img-developed').getBoundingClientRect();
+              return {x: r.left + r.width * 0.5, y: r.top + r.height * 0.5}; })()""")
+            dbl_click_at(dbl_r2["x"], dbl_r2["y"])
+            time.sleep(0.2)
+            dbl_back = cdp.js("""(() => ({
+              fitActive: document.querySelector('#zoom-seg button[data-zoom="fit"]').classList.contains('active'),
+              status: document.querySelector('#status-zoom').textContent.trim(),
+            }))()""")
+            self.check("双击画布：适应窗口 → 100% → 适应窗口",
+                       abs(dbl_ui["pct"] - 100) < 1 and not dbl_ui["fitActive"]
+                       and dbl_back["fitActive"] and "适应" in dbl_back["status"],
+                       f"first={dbl_ui} back={dbl_back}")
 
             cdp.js("document.querySelector('#btn-grid').click()")
             g1 = cdp.js("document.querySelector('#canvas-wrap').classList.contains('crop-off')")

@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -46,6 +47,31 @@ def run(cmd: list[str], *, cwd: Path = ROOT, timeout: int = 600) -> None:
     proc = subprocess.run(cmd, cwd=str(cwd), timeout=timeout)
     if proc.returncode != 0:
         raise SystemExit(f"命令失败（退出码 {proc.returncode}）")
+
+
+def sync_csharp_versions() -> None:
+    """把 Setup.cs / Uninstall.cs 中的显示版本与文件版本同步为当前 __version__。
+
+    这两份 C# 源文件使用整段版本字面量（例如 4.8.9.1.11），历史上曾因手工漏改
+    导致安装包 PE 版本落后一位；构建前统一注入，AssemblyVersion 保持四段不变。
+    """
+    inst = ROOT / "tools" / "installer"
+    patterns = [
+        (re.compile(r'(AssemblyInformationalVersion\(")[^"]+("\))'), r"\g<1>" + __version__ + r"\g<2>"),
+        (re.compile(r'(AssemblyFileVersion\(")[^"]+("\))'), r"\g<1>" + __version__ + r"\g<2>"),
+        (re.compile(r'(AssemblyDescription\("FlexColor Reborn )[^"]+( 本地安装程序"\))'), r"\g<1>" + __version__ + r"\g<2>"),
+        (re.compile(r'(public const string Version = ")[^"]+(";)'), r"\g<1>" + __version__ + r"\g<2>"),
+        (re.compile(r'(从本机移除 FlexColor Reborn )[^ ]+( 及快捷方式。)'), r"\g<1>" + __version__ + r"\g<2>"),
+    ]
+    for name in ("Setup.cs", "Uninstall.cs"):
+        f = inst / name
+        text = f.read_text(encoding="utf-8")
+        new = text
+        for pat, repl in patterns:
+            new = pat.sub(repl, new)
+        if new != text:
+            f.write_text(new, encoding="utf-8")
+            print(f"synced {name} -> {__version__}")
 
 
 def build_pyinstaller() -> None:
@@ -143,6 +169,7 @@ def main() -> int:
     ap.add_argument("--build-pyi", action="store_true", help="先重新执行 PyInstaller 打包")
     args = ap.parse_args()
     INST_DIR.mkdir(parents=True, exist_ok=True)
+    sync_csharp_versions()
     csc = find_csc()
     if args.build_pyi or not (PYI_DIST / "FlexColorReborn.exe").is_file():
         build_pyinstaller()

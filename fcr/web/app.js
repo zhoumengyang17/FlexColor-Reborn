@@ -59,6 +59,10 @@
     scanLog: null,
     zoom: 'fit',
     zoomFactor: 1,
+    zoomDrag: null,
+    panDrag: null,
+    spacePan: false,
+    canPan: false,
     grid: true,
     split: false,
     splitPct: 50,
@@ -85,6 +89,41 @@
     themeMode: 'light',
     systemDark: null,
     themePollTimer: null,
+    // 修复 / 裁剪 / 史册 / Export As 预览（4.8.9.1.9+）
+    historyEntries: [],
+    historyIndex: -1,
+    canUndo: false,
+    canRedo: false,
+    snapshots: [],
+    rollPresets: [],
+    flexEdit: null,
+    effectiveSize: [0, 0],
+    activeVirtual: false,
+    activeRootId: null,
+    tool: null,                // null | 'heal' | 'clone' | 'crop'
+    healMode: 'heal',          // 'heal' | 'clone'
+    brushRadius: 0.010,        // 相对画面宽度
+    cloneSource: null,         // [x, y] 归一化取样点
+    retouchDrag: null,
+    overlayHover: null,
+    editBusy: false,
+    cropDrag: null,
+    cropBusy: false,
+    cropTimer: null,
+    exportPreview: null,
+    exportPreviewReq: 0,
+    exportPreviewTimer: null,
+    batchEstimate: null,
+    batchEstimateReq: 0,
+    batchEstimateTimer: null,
+    // HSL / 胶片特效 / 智能除尘 / 目标调整（4.8.9.1.11+）
+    hslBand: 'red',
+    targetMode: null,          // null | 'hsl' | 'curve'
+    targetMetric: 's',         // 'h' | 's' | 'l'
+    targetDrag: null,
+    fxDustSens: 50,
+    fxDustMode: 'both',
+    developLabel: '调整参数',
   };
 
   let developTimer = null;
@@ -409,7 +448,10 @@
     loadCurveFromCorr();
     updateOutputFormatUi();
     syncDensityControls();
+    syncFxControls();
     if (state.file) renderLeftPanel();
+    renderEditPanels();
+    scheduleExportPreview();
   }
 
   function syncLevelInputs(c) {
@@ -450,6 +492,34 @@
         ['#btn-save3f', '#btn-save3f-panel'].forEach((sel) => { const b = $(sel); if (b) b.disabled = true; });
       }
     }
+  }
+
+  function resetEditTransientState() {
+    state.retouchDrag = null;
+    state.cropDrag = null;
+    state.overlayHover = null;
+    state.cloneSource = null;
+    if (state.cropTimer) { clearTimeout(state.cropTimer); state.cropTimer = null; }
+    if (state.cropBusy) state.cropBusy = false;
+    drawEditOverlay();
+  }
+
+  function syncEditState(st) {
+    if (!st || typeof st !== 'object') return;
+    if (Array.isArray(st.history_entries)) {
+      state.historyEntries = st.history_entries;
+      state.historyIndex = Number.isInteger(st.history_index) ? st.history_index : -1;
+      state.canUndo = !!st.can_undo;
+      state.canRedo = !!st.can_redo;
+    }
+    if (Array.isArray(st.snapshots)) state.snapshots = st.snapshots;
+    if (Array.isArray(st.roll_presets)) state.rollPresets = st.roll_presets;
+    if (st.flex_edit && typeof st.flex_edit === 'object') state.flexEdit = st.flex_edit;
+    if (Array.isArray(st.effective_size) && st.effective_size.length >= 2) {
+      state.effectiveSize = [Number(st.effective_size[0]) || 0, Number(st.effective_size[1]) || 0];
+    }
+    state.activeVirtual = !!st.active_virtual;
+    state.activeRootId = st.active_root_id || null;
   }
 
   function densityCfg(create = false) {
@@ -582,7 +652,7 @@
         let tail = '（已中性）';
         if (grayInfo.clamped) tail = '（增益触顶，建议换一个更亮的中性灰点）';
         else if (!grayInfo.balanced || res > 2) tail = `（残差 ${res} 码，可换更中性的区域）`;
-        grayStatus.textContent = `灰点：R×${Number(gs[0]).toFixed(3)} G×${Number(gs[1]).toFixed(3)} B×${Number(gs[2]).toFixed(3)} · ${grayBefore} → ${grayAfter}${tail}`;
+        grayStatus.textContent = `灰点：R×${Number(gs[0]).toFixed(3)} G×${Number(gs[1]).toFixed(3)} B×${Number(gs[2]).toFixed(3)} · ${grayBefore} → ${grayAfter} ${tail}`;
         grayStatus.classList.add('on');
         grayStatus.classList.toggle('warn', !grayInfo.balanced);
         grayStatus.title = '灰点中性平衡：按当前密度/显影设置动态推导的三通道线性增益；8-bit 读数仅作界面诊断。';
@@ -1066,10 +1136,425 @@
   }
 
   // ======================================================================
+  // HSL 颜色混合器 / 黑白胶片 / 镜头与胶片特效 / 智能除尘 / 目标调整
+  // ======================================================================
+  const HSL_BANDS = ['red', 'orange', 'yellow', 'green', 'aqua', 'blue', 'purple', 'magenta'];
+  const HSL_BAND_LABELS = { red: '红', orange: '橙', yellow: '黄', green: '绿', aqua: '青', blue: '蓝', purple: '紫', magenta: '洋红' };
+  const HSL_CENTERS = { red: 0, orange: 30, yellow: 60, green: 120, aqua: 180, blue: 240, purple: 280, magenta: 320 };
+  const FX_DEFAULT = {
+    hsl: {
+      master: { h: 0, s: 0, l: 0 },
+      bands: Object.fromEntries(HSL_BANDS.map((n) => [n, { h: 0, s: 0, l: 0 }])),
+    },
+    mono: { enabled: false, filter: 'none', contrast: 0 },
+    finish: { structure: 0, glow: 0 },
+    lens: { distortion: 0, ca: 0 },
+    grain: { enabled: true, amount: 0, size: 45, roughness: 45 },
+    vignette: { enabled: true, amount: 0, midpoint: 50, feather: 60 },
+    dust: { enabled: true, spots: [] },
+  };
+
+  function defaultFxJs() {
+    return JSON.parse(JSON.stringify(FX_DEFAULT));
+  }
+
+  function fxSettingsObj(create = false) {
+    if (!state.settings || typeof state.settings !== 'object') return null;
+    let fe = state.settings.FlexEdit;
+    if (!fe || typeof fe !== 'object') {
+      if (!create) return null;
+      fe = { version: 1, geometry: {}, heal: { enabled: true, strokes: [] }, effects: defaultFxJs() };
+      state.settings.FlexEdit = fe;
+    }
+    let fx = fe.effects;
+    if (!fx || typeof fx !== 'object') {
+      if (!create) return null;
+      fx = defaultFxJs();
+      fe.effects = fx;
+    }
+    if (create) {
+      if (!fx.hsl || typeof fx.hsl !== 'object') fx.hsl = defaultFxJs().hsl;
+      if (!fx.hsl.master || typeof fx.hsl.master !== 'object') fx.hsl.master = { h: 0, s: 0, l: 0 };
+      if (!fx.hsl.bands || typeof fx.hsl.bands !== 'object') fx.hsl.bands = defaultFxJs().hsl.bands;
+      HSL_BANDS.forEach((n) => {
+        if (!fx.hsl.bands[n] || typeof fx.hsl.bands[n] !== 'object') fx.hsl.bands[n] = { h: 0, s: 0, l: 0 };
+      });
+      ['mono', 'finish', 'lens', 'grain', 'vignette', 'dust'].forEach((k) => {
+        if (!fx[k] || typeof fx[k] !== 'object') fx[k] = defaultFxJs()[k];
+      });
+    }
+    return fx;
+  }
+
+  function getFx() {
+    const local = fxSettingsObj(false);
+    if (local) return local;
+    const sum = state.flexEdit && state.flexEdit.effects && state.flexEdit.effects.effects;
+    return (sum && typeof sum === 'object') ? sum : FX_DEFAULT;
+  }
+
+  function fxGetPath(fx, path) {
+    if (!fx || !path) return undefined;
+    if (path === 'hsl.band.h' || path === 'hsl.band.s' || path === 'hsl.band.l') {
+      const band = ((fx.hsl || {}).bands || {})[state.hslBand] || {};
+      return band[path.split('.')[2]];
+    }
+    let cur = fx;
+    for (const k of path.split('.')) {
+      if (cur == null || typeof cur !== 'object') return undefined;
+      cur = cur[k];
+    }
+    return cur;
+  }
+
+  function fxSetPath(path, value) {
+    const fx = fxSettingsObj(true);
+    if (!fx || !path) return false;
+    if (path === 'hsl.band.h' || path === 'hsl.band.s' || path === 'hsl.band.l') {
+      const b = fx.hsl.bands[state.hslBand];
+      b[path.split('.')[2]] = Math.round(Number(value) || 0);
+      return true;
+    }
+    const parts = path.split('.');
+    let cur = fx;
+    for (let i = 0; i < parts.length - 1; i++) {
+      const k = parts[i];
+      if (!cur[k] || typeof cur[k] !== 'object') cur[k] = {};
+      cur = cur[k];
+    }
+    const last = parts[parts.length - 1];
+    cur[last] = (typeof value === 'boolean') ? !!value
+      : (typeof value === 'string') ? value
+      : Math.round((Number(value) || 0) * 100) / 100;
+    return true;
+  }
+
+  function fxFmtValue(inp, v) {
+    const min = inp ? parseFloat(inp.min) : 0;
+    return (Number.isFinite(min) && min < 0) ? fmtSigned(v) : fmtInt(v);
+  }
+
+  function syncFxControls() {
+    const fx = getFx();
+    $$('input[data-fx-bind]').forEach((inp) => {
+      const path = inp.dataset.fxBind;
+      let v = fxGetPath(fx, path);
+      if (v === undefined || v === null || !Number.isFinite(Number(v))) v = parseFloat(inp.value) || 0;
+      if (document.activeElement !== inp) inp.value = String(Math.round(Number(v)));
+      updateSliderFill(inp);
+      const valEl = $(`[data-fx-val="${path}"]`);
+      if (valEl) valEl.textContent = fxFmtValue(inp, Number(inp.value));
+    });
+    $$('[data-fx-toggle]').forEach((cb) => { cb.checked = !!fxGetPath(fx, cb.dataset.fxToggle); });
+
+    $$('#hsl-bands .hsl-band').forEach((b) => {
+      const name = b.dataset.hslBand;
+      const bb = (((fx.hsl || {}).bands || {})[name]) || {};
+      const active = Math.abs(Number(bb.h) || 0) > 0.01 || Math.abs(Number(bb.s) || 0) > 0.01 || Math.abs(Number(bb.l) || 0) > 0.01;
+      b.classList.toggle('active', name === state.hslBand);
+      b.classList.toggle('has-adjust', active);
+    });
+    const bandName = $('#hsl-band-name');
+    if (bandName) bandName.textContent = HSL_BAND_LABELS[state.hslBand] || state.hslBand;
+
+    const mono = fx.mono || {};
+    $$('#mono-filter-seg button').forEach((b) => b.classList.toggle('active', b.dataset.monoFilter === (mono.filter || 'none')));
+    $$('#hsl-target-metric button').forEach((b) => b.classList.toggle('active', b.dataset.hslMetric === state.targetMetric));
+
+    const dust = fx.dust || {};
+    const count = Array.isArray(dust.spots) ? dust.spots.length : 0;
+    const dc = $('#dust-count');
+    if (dc) dc.textContent = count ? `${count} 处` : '0 处';
+    const ds = $('#fx-dust-sens');
+    if (ds) {
+      if (document.activeElement !== ds) ds.value = String(state.fxDustSens);
+      updateSliderFill(ds);
+    }
+    const dsv = $('#fx-dust-sens-val');
+    if (dsv) dsv.textContent = String(Math.round(state.fxDustSens));
+    $$('#dust-mode-seg button').forEach((b) => b.classList.toggle('active', b.dataset.dustMode === state.fxDustMode));
+
+    refreshTargetUi(count);
+  }
+
+  function refreshTargetUi(dustCount) {
+    const has = !!state.file;
+    const busy = !!state.editBusy || !!state.actionBusy;
+    const ht = $('#btn-hsl-target');
+    if (ht) {
+      ht.disabled = !has || busy;
+      ht.classList.toggle('active', state.targetMode === 'hsl');
+      ht.setAttribute('aria-pressed', state.targetMode === 'hsl' ? 'true' : 'false');
+      ht.title = state.targetMode === 'hsl' ? '目标调整已启用：点击退出（Esc）' : '目标调整：在画面上某个颜色上点按并左右拖动，直接调整该色段';
+    }
+    const ct = $('#btn-curve-target');
+    if (ct) {
+      ct.disabled = !has || busy;
+      ct.classList.toggle('active', state.targetMode === 'curve');
+      ct.setAttribute('aria-pressed', state.targetMode === 'curve' ? 'true' : 'false');
+      ct.title = state.targetMode === 'curve' ? '曲线目标调整已启用：点击退出（Esc）' : '目标调整：在画面上按住上下拖动，直接调整当前通道对应亮度的曲线';
+    }
+    const hr = $('#btn-hsl-reset');
+    if (hr) hr.disabled = !has || busy;
+    const fxr = $('#btn-fx-reset');
+    if (fxr) fxr.disabled = !has || busy;
+    const detect = $('#btn-dust-detect');
+    if (detect) detect.disabled = !has || busy;
+    const dc = (dustCount === undefined) ? ((getFx().dust || {}).spots || []).length : dustCount;
+    const clear = $('#btn-dust-clear');
+    if (clear) clear.disabled = !has || busy || !dc;
+  }
+
+  function renderFxPanel() {
+    syncFxControls();
+  }
+
+  function setHslBand(name) {
+    if (!HSL_BANDS.includes(name)) return;
+    state.hslBand = name;
+    const chip = $('#hsl-sample-chip');
+    if (chip) chip.hidden = true;
+    syncFxControls();
+  }
+
+  function rgbToHsv(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+    let h = 0;
+    if (d > 1e-6) {
+      if (mx === r) h = ((g - b) / d) % 6;
+      else if (mx === g) h = (b - r) / d + 2;
+      else h = (r - g) / d + 4;
+      h *= 60;
+      if (h < 0) h += 360;
+    }
+    return { h, s: mx > 1e-6 ? d / mx : 0, v: mx };
+  }
+
+  function nearestHslBand(h) {
+    let best = HSL_BANDS[0], bd = 999;
+    HSL_BANDS.forEach((name) => {
+      let d = Math.abs(h - HSL_CENTERS[name]);
+      if (d > 180) d = 360 - d;
+      if (d < bd) { bd = d; best = name; }
+    });
+    return best;
+  }
+
+  function sampleCanvasAt(clientX, clientY) {
+    const wrap = $('#canvas-wrap');
+    const img = (state.compareMode === 'original' && $('#img-original')) ? $('#img-original') : $('#img-developed');
+    if (!wrap || !img) return null;
+    const r = wrap.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return null;
+    const u = clamp((clientX - r.left) / r.width, 0.0001, 0.9999);
+    const v = clamp((clientY - r.top) / r.height, 0.0001, 0.9999);
+    const iw = img.naturalWidth || img.width || 0, ih = img.naturalHeight || img.height || 0;
+    if (!iw || !ih) return null;
+    const cx = Math.min(iw - 1, Math.floor(u * iw));
+    const cy = Math.min(ih - 1, Math.floor(v * ih));
+    try {
+      const cv = document.createElement('canvas');
+      cv.width = 1; cv.height = 1;
+      const ctx = cv.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(img, cx, cy, 1, 1, 0, 0, 1, 1);
+      const d = ctx.getImageData(0, 0, 1, 1).data;
+      return { r: d[0], g: d[1], b: d[2], u, v, clientX, clientY };
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function showTargetMarker(u, v, drag) {
+    const m = $('#target-marker');
+    const wrap = $('#canvas-wrap');
+    if (!m || !wrap) return;
+    const wr = wrap.getBoundingClientRect();
+    m.hidden = false;
+    m.style.left = (u * wr.width) + 'px';
+    m.style.top = (v * wr.height) + 'px';
+    m.classList.toggle('metric-h', !!drag && drag.mode === 'hsl' && drag.metric === 'h');
+    m.classList.toggle('metric-s', !!drag && drag.mode === 'hsl' && drag.metric === 's');
+    m.classList.toggle('metric-l', !!drag && drag.mode === 'hsl' && drag.metric === 'l');
+    m.classList.toggle('mode-curve', !!drag && drag.mode === 'curve');
+  }
+
+  function hideTargetMarker() {
+    const m = $('#target-marker');
+    if (m) m.hidden = true;
+    const chip = $('#hsl-sample-chip');
+    if (chip) chip.hidden = true;
+  }
+
+  function setTargetMode(mode) {
+    const valid = [null, 'hsl', 'curve'];
+    const next = valid.includes(mode) ? mode : null;
+    if (next && (!state.file || state.editBusy || state.actionBusy)) return;
+    const finalMode = state.targetMode === next ? null : next;
+    if (finalMode && state.tool) setTool(null);
+    if (state.densityPicker) cancelDensityPicker();
+    state.targetMode = finalMode;
+    state.targetDrag = null;
+    document.body.classList.toggle('target-adjust', !!finalMode);
+    document.body.classList.toggle('target-hsl', finalMode === 'hsl');
+    document.body.classList.toggle('target-curve', finalMode === 'curve');
+    if (!finalMode) hideTargetMarker();
+    syncFxControls();
+    if (finalMode === 'hsl') {
+      toast('HSL 目标调整：在画面上按住某个颜色并左右拖动，调整该色段的当前指标（Esc 退出）', 'info', 3000);
+    } else if (finalMode === 'curve') {
+      toast('曲线目标调整：在画面上按住并上下拖动，直接调整当前通道对应亮度的曲线（Esc 退出）', 'info', 3000);
+    }
+  }
+
+  function beginTargetDrag(ev) {
+    if (!state.file || !state.targetMode || ev.button !== 0) return false;
+    const px = sampleCanvasAt(ev.clientX, ev.clientY);
+    if (!px) return false;
+    const wrap = $('#canvas-wrap');
+    if (!wrap) return false;
+    const mode = state.targetMode;
+    const drag = {
+      pointerId: ev.pointerId, mode, startX: ev.clientX, startY: ev.clientY,
+      pixel: px, wrap, moved: false,
+    };
+    if (mode === 'hsl') {
+      const hsv = rgbToHsv(px.r, px.g, px.b);
+      const band = nearestHslBand(hsv.h);
+      state.hslBand = band;
+      const fx = getFx();
+      const cur = (((fx.hsl || {}).bands || {})[band]) || {};
+      drag.band = band;
+      drag.metric = state.targetMetric;
+      drag.startVal = Number(cur[state.targetMetric]) || 0;
+      drag.hsv = hsv;
+      if (hsv.s < 0.08) toast('该区域接近中性灰，仍按最近色段调整；可改在彩色区域取样', 'info', 2600);
+      const chip = $('#hsl-sample-chip');
+      if (chip) {
+        chip.hidden = false;
+        chip.style.background = `rgb(${px.r},${px.g},${px.b})`;
+        chip.title = `采样 RGB ${px.r} / ${px.g} / ${px.b} · HSV ${Math.round(hsv.h)}° / ${Math.round(hsv.s * 100)}% / ${Math.round(hsv.v * 100)}%`;
+      }
+      syncFxControls();
+    } else if (mode === 'curve') {
+      const X = Math.round(clamp(0.2126 * px.r + 0.7152 * px.g + 0.0722 * px.b, 1, 254));
+      const tab = curveTableJS(state.curve.interior);
+      let idx = -1, bestD = 999;
+      state.curve.interior.forEach((p, i) => { const dd = Math.abs(p[0] - X); if (dd < bestD) { bestD = dd; idx = i; } });
+      if (idx >= 0 && bestD <= 8) {
+        drag.point = state.curve.interior[idx];
+        drag.created = false;
+        drag.startY = drag.point[1];
+        drag.X = drag.point[0];
+      } else {
+        drag.point = null;
+        drag.created = true;
+        drag.X = X;
+        drag.startY = Math.round(tab[X]);
+      }
+    }
+    state.targetDrag = drag;
+    document.body.classList.add('target-dragging');
+    if (wrap.setPointerCapture) { try { wrap.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ } }
+    showTargetMarker(px.u, px.v, drag);
+    ev.preventDefault();
+    return true;
+  }
+
+  function updateTargetDrag(ev) {
+    const d = state.targetDrag;
+    if (!d || ev.pointerId !== d.pointerId) return false;
+    const dx = ev.clientX - d.startX, dy = ev.clientY - d.startY;
+    if (Math.abs(dx) > 1 || Math.abs(dy) > 1) d.moved = true;
+    if (d.mode === 'hsl') {
+      const val = clamp(d.startVal + dx * 0.45, -100, 100);
+      fxSetPath(`hsl.band.${d.metric}`, val);
+      syncFxControls();
+      scheduleDevelop(70, 'HSL 目标调整');
+    } else if (d.mode === 'curve') {
+      let ref = d.point;
+      if (!ref) {
+        if (state.curve.interior.length >= 8) {
+          let bi = 0, bd = 999;
+          state.curve.interior.forEach((p, i) => { const dd = Math.abs(p[0] - d.X); if (dd < bd) { bd = dd; bi = i; } });
+          ref = state.curve.interior[bi];
+          d.created = false;
+          d.startY = ref[1];
+        } else {
+          ref = [d.X, d.startY];
+          state.curve.interior.push(ref);
+          d.point = ref;
+        }
+      }
+      const ny = Math.round(clamp(d.startY - dy * 0.9, 0, 255));
+      if (d.created) ref[0] = Math.round(clamp(d.X + dx * 0.15, 1, 254));
+      ref[1] = ny;
+      state.curve.interior.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+      setGradation(state.activeChannel, state.curve.interior);
+      drawCurves();
+      updateCurvePointList();
+      scheduleDevelop(70, '曲线目标调整');
+    }
+    if (ev.clientX != null) {
+      const wrap = $('#canvas-wrap');
+      if (wrap) {
+        const wr = wrap.getBoundingClientRect();
+        if (wr.width > 0 && wr.height > 0) {
+          showTargetMarker(clamp((ev.clientX - wr.left) / wr.width, 0, 1), clamp((ev.clientY - wr.top) / wr.height, 0, 1), d);
+        }
+      }
+    }
+    return true;
+  }
+
+  function endTargetDrag(ev) {
+    const d = state.targetDrag;
+    if (!d) return;
+    state.targetDrag = null;
+    document.body.classList.remove('target-dragging');
+    hideTargetMarker();
+    if (d.wrap && d.wrap.releasePointerCapture && ev && ev.pointerId !== undefined) {
+      try { d.wrap.releasePointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+    }
+    if (d.moved) scheduleDevelop(0, d.mode === 'hsl' ? 'HSL 目标调整' : '曲线目标调整');
+  }
+
+  function resetHslNow() {
+    if (!state.file || state.editBusy) return;
+    const fx = fxSettingsObj(true);
+    if (!fx) return;
+    fx.hsl = defaultFxJs().hsl;
+    syncFxControls();
+    scheduleDevelop(0, '重置 HSL');
+    toast('已重置 HSL 颜色混合器', 'info', 1800);
+  }
+
+  function commitFxSlider(inp, immediate) {
+    if (!state.file || !inp) return;
+    const path = inp.dataset.fxBind;
+    const v = parseFloat(inp.value);
+    if (!Number.isFinite(v)) return;
+    fxSetPath(path, v);
+    updateSliderFill(inp);
+    const valEl = $(`[data-fx-val="${path}"]`);
+    if (valEl) valEl.textContent = fxFmtValue(inp, v);
+    let label = '调整特效';
+    if (path.startsWith('hsl.')) label = '调整 HSL';
+    else if (path.startsWith('mono.')) label = '调整黑白胶片';
+    else if (path.startsWith('lens.')) label = '镜头校正';
+    else if (path.startsWith('finish.structure')) label = '调整结构';
+    else if (path.startsWith('finish.glow')) label = '调整柔焦辉光';
+    else if (path.startsWith('grain.')) label = '调整胶片颗粒';
+    else if (path.startsWith('vignette.')) label = '调整暗角';
+    scheduleDevelop(immediate ? 0 : 70, label);
+  }
+
+  // ======================================================================
   // 显影请求（防抖 + 取消过期请求）
   // ======================================================================
-  function scheduleDevelop(delay = 110) {
+  function scheduleDevelop(delay = 110, label = '调整参数') {
     if (!state.settings) return;
+    state.developLabel = label || '调整参数';
     clearTimeout(developTimer);
     developTimer = setTimeout(doDevelop, delay);
   }
@@ -1081,7 +1566,7 @@
     developAbort = new AbortController();
     setStatus('显影中…', 'busy');
     try {
-      const st = await apiPost('/api/develop', { settings: state.settings }, { signal: developAbort.signal });
+      const st = await apiPost('/api/develop', { settings: state.settings, label: state.developLabel || '调整参数' }, { signal: developAbort.signal });
       if (seq !== developSeq) return;
       state.settings = st.settings;
       state.histogram = st.histogram;
@@ -1091,14 +1576,17 @@
       state.previewRev = st.preview_rev;
       state.developMs = st.develop_ms;
       state.activePreset = st.active_preset;
+      syncEditState(st);
       preloadPreview(st.preview_rev, { thumb: true });
       syncControls();
       drawHistogram();
       drawCurves();
       drawDensityWaveform();
       drawDensityCurves();
+      renderEditPanels();
       updateStageInfo();
       updateStatusRight();
+      scheduleExportPreview();
       setStatus('就绪', 'idle');
     } catch (err) {
       if (err && err.name === 'AbortError') return;
@@ -1115,7 +1603,14 @@
     im.onload = () => {
       if (token !== previewToken) return;
       const dev = $('#img-developed');
-      if (dev) dev.src = url;
+      if (dev) {
+        if (!dev._fcrOverlayBound) {
+          dev._fcrOverlayBound = true;
+          dev.addEventListener('load', () => drawEditOverlay());
+        }
+        dev.src = url;
+      }
+      requestAnimationFrame(() => drawEditOverlay());
     };
     im.onerror = () => {
       if (token === previewToken) {
@@ -1127,11 +1622,13 @@
   }
 
   function loadRawPreview() {
+    if (state.rawToken === undefined) state.rawToken = 0;
+    const token = ++state.rawToken;
     const url = `/api/raw_preview.jpg?rev=${state.previewRev}-${Date.now()}`;
     const img = $('#img-original');
     const pre = new Image();
-    pre.onload = () => { img.src = url; };
-    pre.onerror = () => { img.src = url; };
+    pre.onload = () => { if (token === state.rawToken) img.src = url; };
+    pre.onerror = () => { if (token === state.rawToken) img.src = url; };
     pre.src = url;
   }
 
@@ -1155,7 +1652,10 @@
     state.recent = st.recent || [];
     state.examples = st.examples || [];
     state.library = Array.isArray(st.library) ? st.library : [];
+    const prevActiveId = state.activeId;
     state.activeId = st.active_id || null;
+    if (prevActiveId !== state.activeId) resetEditTransientState();
+    syncEditState(st);
     if (Array.isArray(st.frames) && st.frames.length) state.frames = st.frames;
     if (st.firmware) state.firmware = st.firmware;
     if (st.scan_log !== undefined) state.scanLog = st.scan_log;
@@ -1170,8 +1670,11 @@
 
     if (hasFile) {
       const p = st.file.path;
-      if (state.lastPath !== p) {
+      const gKey = JSON.stringify((st.flex_edit && st.flex_edit.geometry) || {});
+      const rawDirty = state.lastPath !== p || state._rawGeomKey !== gKey;
+      if (rawDirty) {
         state.lastPath = p;
+        state._rawGeomKey = gKey;
         loadRawPreview();
         const er = $('#export-result'); if (er) er.classList.add('hidden');
       }
@@ -1186,12 +1689,16 @@
       updateStageInfo();
       layoutStage();
       updateOutputFormatUi();
+      scheduleExportPreview();
+      renderEditPanels();
       updateStatusRight();
       if (opts.keepStatus !== true) setStatus('就绪', 'idle');
     } else {
       state.lastPath = null;
+      state._rawGeomKey = null;
       renderLeftPanel();
       renderRecentNav();
+      renderEditPanels();
       setStatus('就绪', 'idle');
     }
     if (st.saved) showSaveResult(st.saved);
@@ -1231,7 +1738,7 @@
         fs.innerHTML = `<option>${escapeHtml(frameTxt)}</option>`;
         fs.selectedIndex = 0;
       }
-      set('#fact-take', meta.Take ? `take ${meta.Take}${(meta.Simulated || meta.Simulation) ? '（模拟）' : ''}` : '—');
+      set('#fact-take', meta.Take ? ((meta.Simulated || meta.Simulation) ? `take ${meta.Take}（模拟）` : `take ${meta.Take}`) : '—');
       const srcMap = { xml: '0xC519 XML', binary: '0xB4C5 二进制', legacy: '0xB4C0 旧版', default: '默认回退', tiff: '16-bit TIFF 输入' };
       set('#fact-settings-src', srcMap[f.settings_source] || f.settings_source || '—');
       set('#fact-size', fmtBytes(f.file_size));
@@ -1247,12 +1754,13 @@
       if (sm) { sm.textContent = f.path || ''; sm.title = f.path || ''; }
 
       const dpi = Number(f.dpi) > 0 ? Number(f.dpi) : 300;
-      set('#size-width', (f.width / dpi * 2.54).toFixed(2));
-      set('#size-height', (f.height / dpi * 2.54).toFixed(2));
-      set('#size-zoom', '100');
+      const eff = (state.effectiveSize && state.effectiveSize[0] > 0) ? state.effectiveSize : [f.width, f.height];
+      set('#size-width', (eff[0] / dpi * 2.54).toFixed(2));
+      set('#size-height', (eff[1] / dpi * 2.54).toFixed(2));
+      set('#size-zoom', String(Math.max(1, Math.round(eff[0] / Math.max(1, f.width) * 100))));
       const corr = curCorr();
       const gray = corr && [2, 3, 5].includes(Number(corr.Mode));
-      set('#size-mb', (f.width * f.height * (gray ? 2 : 6) / (1024 * 1024)).toFixed(2));
+      set('#size-mb', (eff[0] * eff[1] * (gray ? 2 : 6) / (1024 * 1024)).toFixed(2));
       set('#size-ppi', String(Math.round(Number(f.dpi) || 300)));
 
       const nb = $('#notice-box');
@@ -1327,26 +1835,82 @@
   // ======================================================================
   // 舞台 / 预览 / 直方图
   // ======================================================================
+  const ZOOM_MIN = 0.05;
+  const ZOOM_MAX = 6;
+
+  function fitScaleValue() {
+    if (!state.file || !state.previewSize || state.previewSize[0] <= 0) return 1;
+    const [iw, ih] = state.previewSize;
+    const scroll = $('#viewport-scroll');
+    if (!scroll) return 1;
+    const availW = Math.max(60, scroll.clientWidth - 36);
+    const availH = Math.max(60, scroll.clientHeight - 36);
+    return Math.max(0.001, Math.min(availW / iw, availH / ih));
+  }
+
+  function currentZoomScale() {
+    return state.zoom === 'fit' ? fitScaleValue() : clamp(state.zoomFactor || 1, ZOOM_MIN, ZOOM_MAX);
+  }
+
+  function viewportAnchor(clientX, clientY) {
+    const img = $('#img-developed');
+    const scroll = $('#viewport-scroll');
+    if (!img || !scroll) return null;
+    const r = img.getBoundingClientRect();
+    const sr = scroll.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0 || sr.width <= 0 || sr.height <= 0) return null;
+    const x = clientX == null ? sr.left + sr.width / 2 : clientX;
+    const y = clientY == null ? sr.top + sr.height / 2 : clientY;
+    return {
+      u: clamp((x - r.left) / r.width, 0, 1),
+      v: clamp((y - r.top) / r.height, 0, 1),
+      x, y,
+    };
+  }
+
+  function restoreViewportAnchor(anchor) {
+    if (!anchor) return;
+    const img = $('#img-developed');
+    const scroll = $('#viewport-scroll');
+    if (!img || !scroll) return;
+    const r = img.getBoundingClientRect();
+    const px = r.left + anchor.u * r.width;
+    const py = r.top + anchor.v * r.height;
+    scroll.scrollLeft += (px - anchor.x);
+    scroll.scrollTop += (py - anchor.y);
+  }
+
+  function syncCanvasPanState(forceOff) {
+    const scroll = $('#viewport-scroll');
+    const canPan = !forceOff && !!state.file && !!scroll && (
+      scroll.scrollWidth > scroll.clientWidth + 1 ||
+      scroll.scrollHeight > scroll.clientHeight + 1
+    );
+    state.canPan = canPan;
+    document.body.classList.toggle('canvas-pannable', canPan);
+    return canPan;
+  }
+
   function layoutStage() {
     if (!state.file || !state.previewSize || state.previewSize[0] <= 0) {
+      syncCanvasPanState(true);
       const zv = $('#zoom-value'); if (zv) zv.textContent = '—';
       const zs = $('#status-zoom'); if (zs) zs.textContent = '—';
+      const zsl = $('#zoom-slider'); if (zsl) { zsl.disabled = true; }
       return;
     }
     const [iw, ih] = state.previewSize;
-    const scroll = $('#viewport-scroll');
-    if (!scroll) return;
-    const availW = Math.max(60, scroll.clientWidth - 36);
-    const availH = Math.max(60, scroll.clientHeight - 36);
     let scale, label, segKey;
     if (state.zoom === 'fit') {
-      scale = Math.min(availW / iw, availH / ih);
+      scale = fitScaleValue();
       label = `适应 · ${Math.round(scale * 100)}%`;
       segKey = 'fit';
     } else {
-      scale = clamp(state.zoomFactor || 1, 0.05, 6);
+      scale = clamp(state.zoomFactor || 1, ZOOM_MIN, ZOOM_MAX);
       label = `${Math.round(scale * 100)}%`;
-      segKey = 'actual';
+      const fitS = fitScaleValue();
+      segKey = Math.abs(scale - fitS) < 0.002 ? 'fit' : 'actual';
+      if (segKey === 'fit') label = `适应 · ${Math.round(scale * 100)}%`;
     }
     const w = Math.max(1, Math.round(iw * scale));
     const h = Math.max(1, Math.round(ih * scale));
@@ -1358,26 +1922,261 @@
     $$('#zoom-seg button').forEach((b) => b.classList.toggle('active', b.dataset.zoom === segKey));
     const zs = $('#status-zoom');
     if (zs) zs.textContent = label;
+    const zsl = $('#zoom-slider');
+    if (zsl) {
+      zsl.disabled = false;
+      if (document.activeElement !== zsl) zsl.value = String(Math.round(clamp(scale * 100, 5, 600)));
+      updateSliderFill(zsl);
+    }
+    syncCanvasPanState();
+    drawEditOverlay();
   }
 
-  function setZoom(zoom, factor) {
+  function setZoom(zoom, factor, anchor) {
+    if (!state.file || !state.previewSize || state.previewSize[0] <= 0) return;
+    const a = anchor === undefined ? viewportAnchor() : anchor;
     if (zoom === 'fit') {
       state.zoom = 'fit';
     } else {
       state.zoom = 'actual';
-      state.zoomFactor = clamp(factor || 1, 0.05, 6);
+      state.zoomFactor = clamp(factor || 1, ZOOM_MIN, ZOOM_MAX);
     }
     layoutStage();
+    restoreViewportAnchor(a);
   }
 
   function zoomBy(factor) {
     if (!state.file || !state.previewSize || !state.previewSize[0]) return;
-    let cur = state.zoomFactor || 1;
-    if (state.zoom === 'fit') {
+    const cur = currentZoomScale();
+    const next = clamp(cur * factor, ZOOM_MIN, ZOOM_MAX);
+    if (Math.abs(next - cur) < 0.0005) return;
+    // 不再在适应窗口附近硬跳：缩小可平滑低于适应比例（居中显示），随时可点“适应”复位。
+    setZoom('actual', next, viewportAnchor());
+  }
+
+  function zoomMarqueeRect() {
+    const d = state.zoomDrag;
+    const wrap = $('#canvas-wrap');
+    if (!d || !wrap) return null;
+    const wr = wrap.getBoundingClientRect();
+    const x0 = clamp(Math.min(d.startX, d.lastX), wr.left, wr.right);
+    const x1 = clamp(Math.max(d.startX, d.lastX), wr.left, wr.right);
+    const y0 = clamp(Math.min(d.startY, d.lastY), wr.top, wr.bottom);
+    const y1 = clamp(Math.max(d.startY, d.lastY), wr.top, wr.bottom);
+    return { x0, y0, x1, y1, width: x1 - x0, height: y1 - y0, wr };
+  }
+
+  function zoomTargetForBox(rect) {
+    if (!rect || !state.previewSize || state.previewSize[0] <= 0) return currentZoomScale();
+    const scroll = $('#viewport-scroll');
+    const wrap = $('#canvas-wrap');
+    if (!scroll || !wrap) return currentZoomScale();
+    const wr = rect.wr;
+    if (wr.width <= 0 || wr.height <= 0) return currentZoomScale();
+    const u0 = clamp((rect.x0 - wr.left) / wr.width, 0, 1);
+    const u1 = clamp((rect.x1 - wr.left) / wr.width, 0, 1);
+    const v0 = clamp((rect.y0 - wr.top) / wr.height, 0, 1);
+    const v1 = clamp((rect.y1 - wr.top) / wr.height, 0, 1);
+    const selW = Math.max(1, (u1 - u0) * state.previewSize[0]);
+    const selH = Math.max(1, (v1 - v0) * state.previewSize[1]);
+    const availW = Math.max(20, scroll.clientWidth - 32);
+    const availH = Math.max(20, scroll.clientHeight - 32);
+    return clamp(Math.min(availW / selW, availH / selH), ZOOM_MIN, ZOOM_MAX);
+  }
+
+  function updateZoomMarquee() {
+    const rect = zoomMarqueeRect();
+    const mq = $('#zoom-marquee');
+    if (!rect || !mq) return;
+    if (rect.width < 1 || rect.height < 1) { mq.hidden = true; return; }
+    mq.hidden = false;
+    mq.style.left = (rect.x0 - rect.wr.left) + 'px';
+    mq.style.top = (rect.y0 - rect.wr.top) + 'px';
+    mq.style.width = Math.max(1, rect.width) + 'px';
+    mq.style.height = Math.max(1, rect.height) + 'px';
+    const lbl = $('#zoom-marquee-label');
+    if (lbl) lbl.textContent = `${Math.round(zoomTargetForBox(rect) * 100)}%`;
+  }
+
+  function cancelZoomDrag() {
+    const d = state.zoomDrag;
+    const mq = $('#zoom-marquee');
+    if (mq) mq.hidden = true;
+    state.zoomDrag = null;
+    document.body.classList.remove('zoom-dragging');
+    if (d && d.pointerId !== undefined) {
       const wrap = $('#canvas-wrap');
-      cur = wrap && wrap.clientWidth ? wrap.clientWidth / state.previewSize[0] : 1;
+      if (wrap && wrap.releasePointerCapture) {
+        try { wrap.releasePointerCapture(d.pointerId); } catch (err) { /* ignore */ }
+      }
     }
-    setZoom('actual', cur * factor);
+  }
+
+  function beginPanDrag(ev) {
+    const scroll = $('#viewport-scroll');
+    if (!scroll) return;
+    state.panDrag = {
+      pointerId: ev.pointerId,
+      startX: ev.clientX,
+      startY: ev.clientY,
+      left: scroll.scrollLeft,
+      top: scroll.scrollTop,
+    };
+    document.body.classList.add('canvas-panning');
+    const wrap = $('#canvas-wrap');
+    if (wrap && wrap.setPointerCapture) {
+      try { wrap.setPointerCapture(ev.pointerId); } catch (err) { /* ignore */ }
+    }
+    ev.preventDefault();
+  }
+
+  function endPanDrag() {
+    const d = state.panDrag;
+    state.panDrag = null;
+    document.body.classList.remove('canvas-panning');
+    if (d && d.pointerId !== undefined) {
+      const wrap = $('#canvas-wrap');
+      if (wrap && wrap.releasePointerCapture) {
+        try { wrap.releasePointerCapture(d.pointerId); } catch (err) { /* ignore */ }
+      }
+    }
+  }
+
+  function onCanvasZoomPointerDown(ev) {
+    if (!state.file || !state.previewSize || state.previewSize[0] <= 0) return;
+    const isMiddle = ev.button === 1;
+    const spaceLeft = ev.button === 0 && state.spacePan;
+    if (isMiddle || spaceLeft) {
+      if (state.zoomDrag) cancelZoomDrag();
+      beginPanDrag(ev);
+      return;
+    }
+    if (ev.button !== 0 || state.zoomDrag || state.panDrag || state.targetDrag) return;
+    const target = ev.target;
+    if (target && target.closest && target.closest('#split-handle, #compare-bar, #gray-marker, #target-marker, button, input, select, textarea, a')) return;
+    if (state.targetMode && !state.tool && !state.densityPicker) {
+      if (beginTargetDrag(ev)) return;
+    }
+    if (state.tool || state.densityPicker) return;
+    // 放大到超出视口后，左键拖动默认平移画面；Shift+拖动仍可框选放大。
+    // 适应窗口时画面无法平移，左键拖动仍直接框选放大。
+    if (state.canPan && !ev.shiftKey) {
+      beginPanDrag(ev);
+      return;
+    }
+    const wrap = ev.currentTarget;
+    const wr = wrap.getBoundingClientRect();
+    if (wr.width <= 0 || wr.height <= 0) return;
+    const sx = clamp(ev.clientX, wr.left, wr.right);
+    const sy = clamp(ev.clientY, wr.top, wr.bottom);
+    state.zoomDrag = {
+      pointerId: ev.pointerId,
+      startX: sx, startY: sy,
+      lastX: sx, lastY: sy,
+    };
+    document.body.classList.add('zoom-dragging');
+    if (wrap.setPointerCapture) {
+      try { wrap.setPointerCapture(ev.pointerId); } catch (err) { /* ignore */ }
+    }
+    ev.preventDefault();
+    updateZoomMarquee();
+  }
+
+  function onCanvasZoomPointerMove(ev) {
+    if (state.targetDrag && ev.pointerId === state.targetDrag.pointerId) {
+      if (updateTargetDrag(ev)) { ev.preventDefault(); return; }
+    }
+    if (state.panDrag && ev.pointerId === state.panDrag.pointerId) {
+      const scroll = $('#viewport-scroll');
+      if (scroll) {
+        scroll.scrollLeft = state.panDrag.left - (ev.clientX - state.panDrag.startX);
+        scroll.scrollTop = state.panDrag.top - (ev.clientY - state.panDrag.startY);
+      }
+      ev.preventDefault();
+      return;
+    }
+    const d = state.zoomDrag;
+    if (!d || ev.pointerId !== d.pointerId) return;
+    const wrap = $('#canvas-wrap');
+    if (!wrap) return;
+    const wr = wrap.getBoundingClientRect();
+    d.lastX = clamp(ev.clientX, wr.left, wr.right);
+    d.lastY = clamp(ev.clientY, wr.top, wr.bottom);
+    ev.preventDefault();
+    updateZoomMarquee();
+  }
+
+  function onCanvasZoomPointerUp(ev) {
+    if (state.targetDrag && ev.pointerId === state.targetDrag.pointerId) {
+      endTargetDrag(ev);
+      return;
+    }
+    if (state.panDrag && ev.pointerId === state.panDrag.pointerId) {
+      endPanDrag();
+      return;
+    }
+    const d = state.zoomDrag;
+    if (!d || ev.pointerId !== d.pointerId) return;
+    const wrap = $('#canvas-wrap');
+    if (wrap) {
+      const wr = wrap.getBoundingClientRect();
+      d.lastX = clamp(ev.clientX, wr.left, wr.right);
+      d.lastY = clamp(ev.clientY, wr.top, wr.bottom);
+    }
+    const rect = zoomMarqueeRect();
+    const next = zoomTargetForBox(rect);
+    cancelZoomDrag();
+    if (!rect || rect.width < 6 || rect.height < 6) return;
+    const wr = rect.wr;
+    const u0 = clamp((rect.x0 - wr.left) / wr.width, 0, 1);
+    const u1 = clamp((rect.x1 - wr.left) / wr.width, 0, 1);
+    const v0 = clamp((rect.y0 - wr.top) / wr.height, 0, 1);
+    const v1 = clamp((rect.y1 - wr.top) / wr.height, 0, 1);
+    if (Math.abs(next - currentZoomScale()) < 0.004) return;
+    const scroll = $('#viewport-scroll');
+    const sr = scroll ? scroll.getBoundingClientRect() : { left: 0, top: 0, width: innerWidth, height: innerHeight };
+    setZoom('actual', next, {
+      u: (u0 + u1) / 2,
+      v: (v0 + v1) / 2,
+      x: sr.left + sr.width / 2,
+      y: sr.top + sr.height / 2,
+    });
+  }
+
+  function onCanvasZoomPointerCancel(ev) {
+    if (state.targetDrag && ev.pointerId === state.targetDrag.pointerId) endTargetDrag(ev);
+    if (state.panDrag && ev.pointerId === state.panDrag.pointerId) endPanDrag();
+    if (state.zoomDrag && ev.pointerId === state.zoomDrag.pointerId) cancelZoomDrag();
+  }
+
+  function onCanvasWheel(ev) {
+    if (!state.file || !state.previewSize || state.previewSize[0] <= 0) return;
+    if (state.zoomDrag || state.panDrag) return;
+    const modalOpen = $$('.modal-backdrop').some((m) => !m.classList.contains('hidden'));
+    if (modalOpen) return;
+    ev.preventDefault();
+    let dy = Number(ev.deltaY) || 0;
+    if (!dy) return;
+    if (ev.deltaMode === 1) dy *= 33;
+    else if (ev.deltaMode === 2) dy *= 400;
+    dy = clamp(dy, -500, 500);
+    // 更细、更平滑的滚轮步进；缩小不硬跳到适应比例，保留鼠标锚点。
+    const factor = Math.exp(-dy * 0.0013);
+    const cur = currentZoomScale();
+    const next = clamp(cur * factor, ZOOM_MIN, ZOOM_MAX);
+    if (Math.abs(next - cur) < 0.0004) return;
+    setZoom('actual', next, viewportAnchor(ev.clientX, ev.clientY));
+  }
+
+  function onCanvasDblClick(ev) {
+    if (!state.file || !state.previewSize || state.previewSize[0] <= 0) return;
+    if (state.densityPicker || state.spacePan) return;
+    const target = ev.target;
+    if (target && target.closest && target.closest('#split-handle, #compare-bar, #gray-marker, button, input, select, textarea, a')) return;
+    ev.preventDefault();
+    const cur = currentZoomScale();
+    if (state.zoom === 'fit' || cur < 0.999) setZoom('actual', 1, viewportAnchor(ev.clientX, ev.clientY));
+    else setZoom('fit', 1, null);
   }
 
   function setSplitPct(pct) {
@@ -1589,7 +2388,7 @@
   function commitCurve() {
     setGradation(state.activeChannel, state.curve.interior);
     updateCurvePointList();
-    scheduleDevelop(60);
+    scheduleDevelop(60, '调整曲线');
   }
 
   function updateCurvePointList() {
@@ -2011,6 +2810,7 @@
         if (it.edited) flags.push('<span class="fs-edited" title="有独立调整"></span>');
         const flagsHtml = flags.length ? `<span class="fs-flags">${flags.join('')}</span>` : '';
         const exported = it.exported ? '<span class="fs-exported" title="已导出">已导出</span>' : '';
+        const vcBadge = it.virtual_copy ? `<span class="fs-vc-badge" title="虚拟副本：共享源文件，调整独立">副本 ${Number(it.copy_index) || 1}</span>` : '';
         const thumb = it.missing
           ? '<div class="fs-missing">源文件缺失</div>'
           : `<img src="${escapeHtml(it.thumb_url || '')}" alt="" loading="lazy" draggable="false">`;
@@ -2021,10 +2821,11 @@
         if (it.exported) subBits.push('已导出');
         if (it.missing) subBits.push('缺失');
         const sub = `${dims}${subBits.length ? (dims ? ' · ' : '') + subBits.join(' · ') : ''}`;
-        const cls = `fs-item${it.active ? ' active' : ''}${it.missing ? ' missing' : ''}${it.edited ? ' edited' : ''}${flag ? ' flagged' : ''}`;
+        const cls = `fs-item${it.active ? ' active' : ''}${it.missing ? ' missing' : ''}${it.edited ? ' edited' : ''}${flag ? ' flagged' : ''}${it.virtual_copy ? ' virtual' : ''}`;
         return `<div class="${cls}" role="listitem" tabindex="0" data-id="${escapeHtml(it.id)}" data-color="${escapeHtml(color)}" title="${escapeHtml(it.path || it.name)}">
           <div class="fs-thumb">
             ${thumb}
+            ${vcBadge}
             <span class="fs-badge">${badge}</span>
             ${flagsHtml}
             ${exported}
@@ -2035,7 +2836,7 @@
           <div class="fs-rating" role="group" aria-label="星级">${stars}</div>
           <div class="fs-name-row">
             <span class="fs-label-dot" title="色标"></span>
-            <div class="fs-name">${escapeHtml(it.name || '')}</div>
+            <div class="fs-name">${escapeHtml((it.name || '') + (it.virtual_copy ? ` · 副本 ${Number(it.copy_index) || 1}` : ''))}</div>
           </div>
           <div class="fs-sub">${escapeHtml(sub)}</div>
         </div>`;
@@ -2158,6 +2959,7 @@
       html += ctxItem('save3f', '另存为 3F…', { key: 'Ctrl+S' });
     } else {
       html += ctxItem('open', '打开此照片', { disabled: !!(entry && entry.active) });
+      html += ctxItem('virtual-copy', '创建虚拟副本');
       html += ctxItem('batch-export', '批量导出图库…');
     }
     html += '<div class="ctx-sep"></div>';
@@ -2222,6 +3024,7 @@
     if (act === 'export') return runExport();
     if (act === 'save3f') return runSave3f();
     if (act === 'open') return librarySwitch(t.id);
+    if (act === 'virtual-copy') return createVirtualCopy(t.id);
     if (act === 'batch-export') return openBatchExportModal();
     if (act === 'remove') return libraryRemove(t.id);
     if (act === 'reveal') {
@@ -2414,8 +3217,10 @@
       const errors = res.errors || [];
       if (added.length) {
         toast(`已导入 ${added.length} 张照片${existing.length ? `，${existing.length} 张已在图库中` : ''}`, 'ok', 3200);
-      } else if (existing.length) {
-        toast(`已在图库中：${existing[0].name}${existing.length > 1 ? ` 等 ${existing.length} 张` : ''}`, 'info', 2800);
+      } else if (existing.length > 1) {
+        toast(`已在图库中：${existing[0].name} 等 ${existing.length} 张`, 'info', 2800);
+      } else if (existing.length === 1) {
+        toast(`已在图库中：${existing[0].name}`, 'info', 2800);
       }
       if (errors.length) {
         const first = errors[0];
@@ -2648,7 +3453,10 @@
     const hint = $('#batch-bits-hint');
     if (hint) {
       if (b.format === 'tif') hint.textContent = 'TIFF 支持 8 / 16-bit 无压缩 RGB（灰度模式按 Gray 输出）；16-bit 适合归档与继续调色。';
-      else if (b.format === 'jpg') hint.textContent = `JPEG 固定 8-bit · 当前 Q${b.quality}${b.quality >= 95 ? ' · 4:4:4 无色度抽样（接近无损）' : (b.quality >= 90 ? ' · 4:2:2' : ' · 4:2:0')}；16-bit 请选择 TIFF 或 PNG。`;
+      else if (b.format === 'jpg') {
+        const chroma = b.quality >= 95 ? '4:4:4 无色度抽样（接近无损）' : (b.quality >= 90 ? '4:2:2' : '4:2:0');
+        hint.textContent = `JPEG 固定 8-bit · 当前 Q${b.quality} · ${chroma}；16-bit 请选择 TIFF 或 PNG。`;
+      }
       else hint.textContent = 'PNG 支持 8 / 16-bit 无损压缩（每通道 16-bit 时嵌入 sRGB ICC，文件明显更大）；16-bit 适合归档与继续调色。';
     }
     const dirInp = $('#batch-out-dir');
@@ -2660,6 +3468,8 @@
       const spec = b.format === 'jpg' ? `JPEG · Q${b.quality}${b.quality >= 95 ? ' · 4:4:4' : ''}` : `${ext} · ${b.bits}-bit`;
       label.textContent = b.running ? '正在导出…' : `导出 ${n} 张（${spec}）`;
     }
+    const bm = $('#modal-batch-export');
+    if (bm && !bm.classList.contains('hidden')) scheduleBatchEstimate();
   }
 
   function openBatchExportModal() {
@@ -2677,6 +3487,7 @@
     if (dirInp) dirInp.value = state.batch.dir || '';
     updateBatchFormatUi();
     openModal('modal-batch-export');
+    scheduleBatchEstimate();
   }
 
   async function runBatchExport() {
@@ -2903,6 +3714,857 @@
   // ======================================================================
   // 输出面板
   // ======================================================================
+  // ======================================================================
+  // 修复画笔 / 仿制图章 / 裁剪拉直透视 / 史册 / Export As（4.8.9.1.9+）
+  // ======================================================================
+  function currentGeometry() {
+    const fe = state.flexEdit || {};
+    const g = (fe && fe.geometry) || {};
+    const cr = (g && g.crop) || {};
+    return {
+      crop: {
+        left: clamp(Number(cr.left) || 0, 0, 1),
+        top: clamp(Number(cr.top) || 0, 0, 1),
+        right: clamp(cr.right === undefined ? 1 : Number(cr.right) || 0, 0, 1),
+        bottom: clamp(cr.bottom === undefined ? 1 : Number(cr.bottom) || 0, 0, 1),
+      },
+      angle: clamp(Number(g.angle) || 0, -45, 45),
+      perspective_v: clamp(Number(g.perspective_v) || 0, -100, 100),
+      perspective_h: clamp(Number(g.perspective_h) || 0, -100, 100),
+    };
+  }
+
+  function setTool(tool) {
+    const valid = [null, 'heal', 'clone', 'crop'];
+    const t = valid.includes(tool) ? tool : null;
+    if (t && (!state.file || state.editBusy)) return;
+    if (state.tool === t) { renderRepairPanel(); renderCropPanel(); drawEditOverlay(); return; }
+    if (state.targetMode) setTargetMode(null);
+    if (state.densityPicker && typeof cancelDensityPicker === 'function') cancelDensityPicker();
+    state.tool = t;
+    if (t === 'heal' || t === 'clone') state.healMode = t;
+    state.retouchDrag = null;
+    state.cropDrag = null;
+    state.overlayHover = null;
+    state.pendingStroke = null;
+    if (state.cropFlushTimer) { clearTimeout(state.cropFlushTimer); state.cropFlushTimer = null; }
+    document.body.classList.toggle('tool-heal', t === 'heal');
+    document.body.classList.toggle('tool-clone', t === 'clone');
+    document.body.classList.toggle('tool-crop', t === 'crop');
+    renderRepairPanel();
+    renderCropPanel();
+    drawEditOverlay();
+  }
+
+  function onTabChanged(tab) {
+    if (state.targetMode) {
+      const keep = (tab === 'hsl' && state.targetMode === 'hsl') || (tab === 'curves' && state.targetMode === 'curve');
+      if (!keep) setTargetMode(null);
+    }
+    if (tab === 'repair') {
+      if (state.file) setTool(state.healMode === 'clone' ? 'clone' : 'heal');
+    } else if (tab === 'crop') {
+      if (state.file) setTool('crop');
+    } else if (state.tool) {
+      setTool(null);
+    }
+    if (tab === 'history') renderHistoryPanel();
+  }
+
+  function renderEditPanels() {
+    renderRepairPanel();
+    renderHistoryPanel();
+    renderCropPanel();
+    renderFxPanel();
+    updateStackFacts();
+    drawEditOverlay();
+  }
+
+  function renderRepairPanel() {
+    const has = !!state.file;
+    const fe = state.flexEdit || {};
+    const heal = fe.heal || {};
+    const count = Math.max(0, Number(heal.count) || 0);
+    const enabled = heal.enabled !== false;
+    const mode = state.tool === 'clone' || (state.healMode === 'clone' && state.tool !== 'heal') ? 'clone' : 'heal';
+    $$('#repair-mode-seg button').forEach((b) => {
+      const on = b.dataset.repairMode === (state.tool === 'clone' || state.tool === 'heal' ? state.tool : mode);
+      b.classList.toggle('active', on);
+      b.disabled = !has || state.editBusy;
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    const rad = $('#repair-radius');
+    if (rad) {
+      if (document.activeElement !== rad) rad.value = String(state.brushRadius);
+      rad.disabled = !has || state.editBusy;
+      updateSliderFill(rad);
+    }
+    const rv = $('#repair-radius-val');
+    if (rv) rv.textContent = `${(state.brushRadius * 100).toFixed(1)}%`;
+    const en = $('#repair-enabled');
+    if (en) {
+      en.checked = enabled;
+      en.disabled = !has || state.editBusy || !count;
+    }
+    const cnt = $('#repair-count');
+    if (cnt) cnt.textContent = count ? `${count} 笔${enabled ? '' : '（已暂停）'}` : '暂无修复笔迹';
+    const status = $('#repair-status');
+    if (status) {
+      status.classList.remove('active', 'clone');
+      if (!has) status.textContent = '请先导入照片，再使用修复画笔或仿制图章。';
+      else if (state.editBusy) status.textContent = '正在应用修复…';
+      else if (state.tool === 'clone') {
+        status.classList.add('active', 'clone');
+        status.textContent = state.cloneSource ? '仿制图章已启用：在瑕疵上拖动；Alt + 点击可重新取样。' : '仿制图章：先按住 Alt 点击画面取样（直接点击画面也可设定取样点）。';
+      } else if (state.tool === 'heal') {
+        status.classList.add('active');
+        status.textContent = '修复画笔已启用：点按灰尘或沿划痕拖动；Esc 退出。';
+      } else status.textContent = '选择“修复画笔”或“仿制图章”后可直接在画面上涂抹。';
+    }
+    const undoBtn = $('#repair-undo-stroke');
+    if (undoBtn) undoBtn.disabled = !has || state.editBusy || count <= 0;
+    const clearBtn = $('#repair-clear');
+    if (clearBtn) clearBtn.disabled = !has || state.editBusy || count <= 0;
+  }
+
+  function updateStackFacts() {
+    const set = (id, txt) => { const el = $(id); if (el) el.textContent = txt; };
+    const f = state.file;
+    if (!f) {
+      ['#stack-photo', '#stack-density', '#stack-geometry', '#stack-heal', '#stack-output'].forEach((id) => set(id, '—'));
+      return;
+    }
+    const lib = state.library || [];
+    const act = lib.find((x) => x.id === state.activeId);
+    set('#stack-photo', `${f.name || ''}${act && act.virtual_copy ? ` · 虚拟副本 ${Number(act.copy_index) || 1}` : ''}`);
+    const den = state.density || {};
+    set('#stack-density', den.enabled ? `启用 · ${den.output_space || 'sRGB'}` : '关闭（14-bit 直出管线）');
+    const g = currentGeometry();
+    const fe = state.flexEdit || {};
+    const hasGeo = !!fe.has_geometry || Math.abs(g.angle) > 0.001 || Math.abs(g.perspective_v) > 0.01 || Math.abs(g.perspective_h) > 0.01 || g.crop.left > 0.001 || g.crop.top > 0.001 || g.crop.right < 0.999 || g.crop.bottom < 0.999;
+    const eff = (state.effectiveSize && state.effectiveSize[0] > 0) ? state.effectiveSize : [f.width, f.height];
+    set('#stack-geometry', hasGeo ? `${eff[0]}×${eff[1]} · ${g.angle.toFixed(1)}°${Math.abs(g.perspective_v) > 0.01 || Math.abs(g.perspective_h) > 0.01 ? ' · 透视' : ''}` : `全幅 ${f.width}×${f.height} · 0°`);
+    const heal = fe.heal || {};
+    const hc = Math.max(0, Number(heal.count) || 0);
+    set('#stack-heal', hc ? `${hc} 笔${heal.enabled === false ? '（暂停）' : ''}` : '无');
+    const o = state.output || {};
+    const spec = o.format === 'jpg' ? `JPEG Q${o.quality}` : `${String(o.format || '').toUpperCase()} ${o.bits}-bit`;
+    set('#stack-output', `${spec} · ${eff[0]}×${eff[1]}`);
+  }
+
+  function renderHistoryPanel() {
+    const has = !!state.file;
+    const list = $('#history-list');
+    const entries = state.historyEntries || [];
+    const idx = Number.isInteger(state.historyIndex) ? state.historyIndex : -1;
+    if (list) {
+      list.innerHTML = entries.length ? entries.map((h, i) => {
+        const cur = i === idx;
+        return `<button type="button" class="history-item${cur ? ' current' : ''}" data-history-index="${i}" title="${escapeHtml((h.time || '') + ' · ' + (h.label || ''))}"${cur ? ' aria-current="true"' : ''}>
+          <span class="hi-idx">${i + 1}</span><span class="hi-label">${escapeHtml(h.label || '步骤')}</span><span class="hi-time">${escapeHtml(h.time || '')}</span>
+        </button>`;
+      }).join('') : '<div class="empty-list">（暂无记录）</div>';
+      const curEl = list.querySelector('.history-item.current');
+      if (curEl) setTimeout(() => { try { curEl.scrollIntoView({ block: 'nearest' }); } catch (e) { /* ignore */ } }, 0);
+    }
+    const pos = $('#history-pos');
+    if (pos) pos.textContent = entries.length ? `${idx + 1} / ${entries.length}` : '0 / 0';
+    const undo = $('#history-undo');
+    if (undo) undo.disabled = !has || state.editBusy || !state.canUndo;
+    const redo = $('#history-redo');
+    if (redo) redo.disabled = !has || state.editBusy || !state.canRedo;
+
+    const snaps = state.snapshots || [];
+    const sList = $('#snapshot-list');
+    if (sList) {
+      sList.innerHTML = snaps.length ? snaps.map((s) => `<div class="snapshot-row" data-snap-id="${escapeHtml(s.id)}">
+        <div class="snap-info"><div class="snap-name" title="${escapeHtml(s.name || '')}">${escapeHtml(s.name || '快照')}</div><div class="snap-meta">${escapeHtml(s.created || '')}</div></div>
+        <div class="snap-actions"><button type="button" class="btn tiny" data-snap-act="apply"${state.editBusy ? ' disabled' : ''}>载入</button><button type="button" class="btn tiny" data-snap-act="delete"${state.editBusy ? ' disabled' : ''}>删除</button></div>
+      </div>`).join('') : '<div class="empty-list">（暂无记录）</div>';
+    }
+    const snapSave = $('#snapshot-save');
+    if (snapSave) snapSave.disabled = !has || state.editBusy;
+    const snapName = $('#snapshot-name');
+    if (snapName) snapName.disabled = !has || state.editBusy;
+
+    const rolls = state.rollPresets || [];
+    const rList = $('#roll-list');
+    if (rList) {
+      rList.innerHTML = rolls.length ? rolls.map((r) => `<div class="snapshot-row" data-roll-id="${escapeHtml(r.id)}">
+        <div class="snap-info"><div class="snap-name" title="${escapeHtml(r.name || '')}">${escapeHtml(r.name || '同卷参数')}</div><div class="snap-meta">${escapeHtml((r.created || '') + (r.source_name ? ' · ' + r.source_name : ''))}</div></div>
+        <div class="snap-actions"><button type="button" class="btn tiny" data-roll-act="current"${!has || state.editBusy ? ' disabled' : ''}>当前</button><button type="button" class="btn tiny" data-roll-act="folder"${!has || state.editBusy ? ' disabled' : ''}>同目录</button><button type="button" class="btn tiny" data-roll-act="delete"${state.editBusy ? ' disabled' : ''}>删除</button></div>
+      </div>`).join('') : '<div class="empty-list">（暂无记录）</div>';
+    }
+    const rollSave = $('#roll-save');
+    if (rollSave) rollSave.disabled = !has || state.editBusy;
+    const rollName = $('#roll-name');
+    if (rollName) rollName.disabled = !has || state.editBusy;
+  }
+
+  function renderCropPanel() {
+    const has = !!state.file;
+    const g = currentGeometry();
+    const ang = $('#crop-angle');
+    if (ang) {
+      if (document.activeElement !== ang) ang.value = String(g.angle);
+      ang.disabled = !has;
+      updateSliderFill(ang);
+    }
+    const pv = $('#crop-pv');
+    if (pv) {
+      if (document.activeElement !== pv) pv.value = String(g.perspective_v);
+      pv.disabled = !has;
+      updateSliderFill(pv);
+    }
+    const ph = $('#crop-ph');
+    if (ph) {
+      if (document.activeElement !== ph) ph.value = String(g.perspective_h);
+      ph.disabled = !has;
+      updateSliderFill(ph);
+    }
+    const set = (id, txt) => { const el = $(id); if (el) el.textContent = txt; };
+    set('#crop-angle-val', `${g.angle.toFixed(1)}°`);
+    set('#crop-pv-val', String(Math.round(g.perspective_v)));
+    set('#crop-ph-val', String(Math.round(g.perspective_h)));
+    const tgl = $('#crop-tool-toggle');
+    if (tgl) {
+      tgl.disabled = !has;
+      tgl.classList.toggle('active', state.tool === 'crop');
+      tgl.setAttribute('aria-pressed', state.tool === 'crop' ? 'true' : 'false');
+      tgl.textContent = state.tool === 'crop' ? '退出裁剪框（Esc）' : '启用裁剪框（画面内拖动）';
+    }
+    const reset = $('#crop-reset');
+    if (reset) reset.disabled = !has || !(state.flexEdit && state.flexEdit.has_geometry);
+    const autoBtn = $('#crop-auto');
+    if (autoBtn) autoBtn.disabled = !has || state.editBusy || state.actionBusy;
+    const eff = (has && state.effectiveSize && state.effectiveSize[0] > 0) ? state.effectiveSize : (has ? [state.file.width, state.file.height] : [0, 0]);
+    set('#crop-effective-size', has ? `${eff[0]} × ${eff[1]} px` : '—');
+    const gcd = (a, b) => { a = Math.abs(Math.round(a)); b = Math.abs(Math.round(b)); while (b) { const t = a % b; a = b; b = t; } return a || 1; };
+    let ratio = '—';
+    if (has && eff[0] > 0 && eff[1] > 0) {
+      const d = gcd(eff[0], eff[1]);
+      let a = Math.round(eff[0] / d), b = Math.round(eff[1] / d);
+      if (a > 40 || b > 40) ratio = `${(eff[0] / eff[1]).toFixed(3)} : 1`; else ratio = `${a} : ${b}`;
+    }
+    set('#crop-effective-ratio', ratio);
+    const cw = Math.max(0, (g.crop.right - g.crop.left) * 100);
+    const ch = Math.max(0, (g.crop.bottom - g.crop.top) * 100);
+    set('#crop-effective-box', has ? `${cw.toFixed(0)}% × ${ch.toFixed(0)}%（相对当前全幅）` : '—');
+  }
+
+  async function createVirtualCopy(id) {
+    if (!id || state.actionBusy || state.editBusy) return;
+    closeContextMenu();
+    state.actionBusy = true;
+    try {
+      const st = await apiPost('/api/library/virtual-copy', { id });
+      applyServerState(st, { sync: true, keepStatus: true });
+      if (st.toast) toast(st.toast, 'ok', 3200);
+    } catch (err) {
+      toast(err.message || '创建虚拟副本失败', 'error', 4200);
+      flashError('创建虚拟副本失败');
+    } finally {
+      state.actionBusy = false;
+      renderLibraryUi();
+    }
+  }
+
+  async function applyActionState(st, opts = {}) {
+    if (!st) return;
+    const msg = st.toast;
+    applyServerState(st, { sync: true, keepStatus: opts.keepStatus !== false });
+    if (opts.toast !== false && msg) toast(msg, opts.toastType || 'ok', 2600);
+  }
+
+  async function runEditAction(fn, errLabel, opts = {}) {
+    if (state.editBusy || state.actionBusy) return null;
+    state.editBusy = true;
+    renderEditPanels();
+    try {
+      const st = await fn();
+      await applyActionState(st, opts);
+      return st;
+    } catch (err) {
+      toast(err.message || errLabel, 'error', 4400);
+      flashError(errLabel);
+      return null;
+    } finally {
+      state.editBusy = false;
+      renderEditPanels();
+    }
+  }
+
+  async function historyJump(index) {
+    if (!state.file || state.editBusy) return;
+    const n = Number(index);
+    if (!Number.isInteger(n) || n === state.historyIndex) return;
+    setStatus('正在切换历史步骤…', 'busy');
+    await runEditAction(() => apiPost('/api/history/jump', { index: n }), '切换历史步骤失败', { toast: false });
+    setStatus('就绪', 'idle');
+  }
+
+  async function historyUndo() {
+    if (!state.file || !state.canUndo || state.editBusy) return;
+    setStatus('撤销中…', 'busy');
+    await runEditAction(() => apiPost('/api/history/undo', {}), '撤销失败', { toast: false });
+    setStatus('就绪', 'idle');
+  }
+
+  async function historyRedo() {
+    if (!state.file || !state.canRedo || state.editBusy) return;
+    setStatus('重做中…', 'busy');
+    await runEditAction(() => apiPost('/api/history/redo', {}), '重做失败', { toast: false });
+    setStatus('就绪', 'idle');
+  }
+
+  async function saveSnapshotNow() {
+    const inp = $('#snapshot-name');
+    const name = inp ? inp.value.trim() : '';
+    if (!name) { toast('请输入快照名称', 'warn', 2600); if (inp) inp.focus(); return; }
+    const st = await runEditAction(() => apiPost('/api/snapshots/save', { name }), '保存快照失败');
+    if (st && inp) inp.value = '';
+  }
+
+  async function applySnapshotNow(id) {
+    if (!id) return;
+    await runEditAction(() => apiPost('/api/snapshots/apply', { id }), '载入快照失败');
+  }
+
+  async function deleteSnapshotNow(id) {
+    if (!id) return;
+    await runEditAction(() => apiPost('/api/snapshots/delete', { id }), '删除快照失败', { toast: false });
+  }
+
+  async function saveRollPresetNow() {
+    const inp = $('#roll-name');
+    const name = inp ? inp.value.trim() : '';
+    if (!name) { toast('请输入同卷参数名称', 'warn', 2600); if (inp) inp.focus(); return; }
+    const st = await runEditAction(() => apiPost('/api/rolls/save', { name }), '保存同卷参数失败');
+    if (st && inp) inp.value = '';
+  }
+
+  async function applyRollPresetNow(id, scope) {
+    if (!id) return;
+    const label = scope === 'folder' ? '将同卷参数应用到同目录照片' : '应用同卷参数';
+    await runEditAction(() => apiPost('/api/rolls/apply', { id, scope: scope || 'current' }), `${label}失败`);
+  }
+
+  async function deleteRollPresetNow(id) {
+    if (!id) return;
+    await runEditAction(() => apiPost('/api/rolls/delete', { id }), '删除同卷参数失败', { toast: false });
+  }
+
+  function scheduleCropApply(updates, delay = 260) {
+    if (!state.file) return;
+    state.cropPending = Object.assign({}, state.cropPending || {}, updates || {});
+    if (state.cropFlushTimer) clearTimeout(state.cropFlushTimer);
+    state.cropFlushTimer = setTimeout(() => { state.cropFlushTimer = null; flushCropApply(); }, delay);
+  }
+
+  function applyCropNow(updates) {
+    if (!state.file) return;
+    state.cropPending = Object.assign({}, state.cropPending || {}, updates || {});
+    if (state.cropFlushTimer) { clearTimeout(state.cropFlushTimer); state.cropFlushTimer = null; }
+    flushCropApply();
+  }
+
+  async function flushCropApply() {
+    if (!state.file || !state.cropPending) return;
+    if (state.cropBusy) {
+      if (!state.cropFlushTimer) state.cropFlushTimer = setTimeout(() => { state.cropFlushTimer = null; flushCropApply(); }, 90);
+      return;
+    }
+    const body = state.cropPending;
+    state.cropPending = null;
+    state.cropBusy = true;
+    state.editBusy = true;
+    renderCropPanel();
+    drawEditOverlay();
+    try {
+      const st = await apiPost('/api/crop/apply', body);
+      await applyActionState(st, { toast: false, keepStatus: true });
+    } catch (err) {
+      toast(err.message || '裁剪 / 拉直 / 透视失败', 'error', 4400);
+      flashError('裁剪失败');
+    } finally {
+      state.cropBusy = false;
+      state.editBusy = false;
+      renderCropPanel();
+      drawEditOverlay();
+      if (state.cropPending && !state.cropFlushTimer) {
+        state.cropFlushTimer = setTimeout(() => { state.cropFlushTimer = null; flushCropApply(); }, 70);
+      } else if (state.cropResetPending) {
+        state.cropResetPending = false;
+        setTimeout(cropReset, 30);
+      }
+    }
+  }
+
+  async function cropReset() {
+    if (!state.file) return;
+    if (state.cropFlushTimer) { clearTimeout(state.cropFlushTimer); state.cropFlushTimer = null; }
+    state.cropPending = null;
+    if (state.editBusy || state.cropBusy) { state.cropResetPending = true; return; }
+    await runEditAction(() => apiPost('/api/crop/reset', {}), '重置裁剪失败', { toast: false });
+  }
+
+  async function repairToggle(enabled) {
+    await runEditAction(() => apiPost('/api/retouch/toggle', { enabled: !!enabled }), '切换修复启用状态失败', { toast: false });
+  }
+
+  async function repairClear(mode) {
+    await runEditAction(() => apiPost('/api/retouch/clear', { mode: mode || 'last' }), '移除修复笔迹失败', { toast: false });
+  }
+
+  function canvasPoint(ev) {
+    const wrap = $('#canvas-wrap');
+    if (!wrap) return { u: 0, v: 0, w: 1, h: 1, px: 0, py: 0 };
+    const r = wrap.getBoundingClientRect();
+    const w = Math.max(1, r.width), h = Math.max(1, r.height);
+    const px = ev.clientX - r.left, py = ev.clientY - r.top;
+    return { u: clamp(px / w, 0, 1), v: clamp(py / h, 0, 1), w, h, px, py };
+  }
+
+  function hitCropHandle(u, v, w, h) {
+    const tx = Math.max(0.022, 13 / Math.max(1, w));
+    const ty = Math.max(0.022, 13 / Math.max(1, h));
+    let hz = '';
+    if (u <= tx) hz += 'w'; else if (u >= 1 - tx) hz += 'e';
+    if (v <= ty) hz += 'n'; else if (v >= 1 - ty) hz += 's';
+    return hz || null;
+  }
+
+  function startCropDrag(ev) {
+    const wrap = $('#canvas-wrap');
+    if (!wrap) return;
+    const p = canvasPoint(ev);
+    const handle = hitCropHandle(p.u, p.v, p.w, p.h);
+    state.cropDrag = {
+      pointerId: ev.pointerId, handle: handle || 'new',
+      start: [p.u, p.v], rect: handle ? { left: 0, top: 0, right: 1, bottom: 1 } : { left: p.u, top: p.v, right: p.u, bottom: p.v },
+    };
+    state.overlayHover = [p.u, p.v];
+    try { wrap.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+    drawEditOverlay();
+  }
+
+  function updateCropDrag(ev) {
+    const d = state.cropDrag;
+    if (!d || ev.pointerId !== d.pointerId) return;
+    const p = canvasPoint(ev);
+    const min = 0.025;
+    if (d.handle === 'new') {
+      const x0 = Math.min(d.start[0], p.u), x1 = Math.max(d.start[0], p.u);
+      const y0 = Math.min(d.start[1], p.v), y1 = Math.max(d.start[1], p.v);
+      d.rect = { left: clamp(x0, 0, 1), top: clamp(y0, 0, 1), right: clamp(x1, 0, 1), bottom: clamp(y1, 0, 1) };
+    } else {
+      const r = d.rect;
+      if (d.handle.includes('w')) r.left = clamp(p.u, 0, r.right - min);
+      if (d.handle.includes('e')) r.right = clamp(p.u, r.left + min, 1);
+      if (d.handle.includes('n')) r.top = clamp(p.v, 0, r.bottom - min);
+      if (d.handle.includes('s')) r.bottom = clamp(p.v, r.top + min, 1);
+    }
+    drawEditOverlay();
+  }
+
+  function finishCropDrag(ev) {
+    const d = state.cropDrag;
+    const wrap = $('#canvas-wrap');
+    if (!d) return;
+    try { if (wrap && wrap.hasPointerCapture && wrap.hasPointerCapture(ev.pointerId)) wrap.releasePointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+    state.cropDrag = null;
+    if (ev && ev.type === 'pointercancel') { drawEditOverlay(); return; }
+    const r = d.rect;
+    const rw = r.right - r.left, rh = r.bottom - r.top;
+    if (!(rw > 0.012 && rh > 0.012)) { drawEditOverlay(); return; }
+    if (r.left <= 0.001 && r.top <= 0.001 && r.right >= 0.999 && r.bottom >= 0.999 && d.handle !== 'new') { drawEditOverlay(); return; }
+    const g = currentGeometry();
+    const p = g.crop;
+    const pw = p.right - p.left, ph = p.bottom - p.top;
+    const crop = {
+      left: clamp(p.left + r.left * pw, 0, 1), top: clamp(p.top + r.top * ph, 0, 1),
+      right: clamp(p.left + r.right * pw, 0, 1), bottom: clamp(p.top + r.bottom * ph, 0, 1),
+    };
+    applyCropNow({ crop });
+  }
+
+  function cancelCropDrag() {
+    const d = state.cropDrag;
+    const wrap = $('#canvas-wrap');
+    if (d) { try { if (wrap && wrap.hasPointerCapture && wrap.hasPointerCapture(d.pointerId)) wrap.releasePointerCapture(d.pointerId); } catch (e) { /* ignore */ } }
+    state.cropDrag = null;
+    drawEditOverlay();
+  }
+
+  function startRetouchDrag(ev) {
+    if (state.retouchDrag || state.editBusy) return;
+    const wrap = $('#canvas-wrap');
+    const p = canvasPoint(ev);
+    if (state.tool === 'clone') {
+      if (ev.altKey || !state.cloneSource) {
+        state.cloneSource = [p.u, p.v];
+        renderRepairPanel();
+        drawEditOverlay();
+        return;
+      }
+      state.retouchDrag = {
+        pointerId: ev.pointerId,
+        stroke: { mode: 'clone', r: state.brushRadius, points: [[p.u, p.v]], src: [state.cloneSource[0], state.cloneSource[1]], enabled: true },
+      };
+    } else {
+      state.retouchDrag = {
+        pointerId: ev.pointerId,
+        stroke: { mode: 'heal', r: state.brushRadius, points: [[p.u, p.v]], enabled: true },
+      };
+    }
+    try { if (wrap) wrap.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+    drawEditOverlay();
+  }
+
+  function updateRetouchDrag(ev) {
+    const d = state.retouchDrag;
+    if (!d || ev.pointerId !== d.pointerId) return;
+    const p = canvasPoint(ev);
+    const pts = d.stroke.points;
+    const last = pts[pts.length - 1];
+    if (last && Math.hypot(p.u - last[0], p.v - last[1]) < 0.0025) return;
+    if (pts.length >= 580) return;
+    pts.push([p.u, p.v]);
+    state.overlayHover = [p.u, p.v];
+    drawEditOverlay();
+  }
+
+  async function finishRetouchDrag(ev) {
+    const d = state.retouchDrag;
+    const wrap = $('#canvas-wrap');
+    if (!d) return;
+    try { if (wrap && wrap.hasPointerCapture && wrap.hasPointerCapture(ev.pointerId)) wrap.releasePointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+    state.retouchDrag = null;
+    if (ev && ev.type === 'pointercancel') { drawEditOverlay(); return; }
+    const stroke = d.stroke;
+    state.pendingStroke = stroke;
+    state.editBusy = true;
+    renderRepairPanel();
+    drawEditOverlay();
+    setStatus(stroke.mode === 'clone' ? '仿制图章处理中…' : '修复画笔处理中…', 'busy');
+    try {
+      const st = await apiPost('/api/retouch/add', { stroke });
+      await applyActionState(st, { toast: false, keepStatus: true });
+    } catch (err) {
+      toast(err.message || '修复失败', 'error', 4400);
+      flashError('修复失败');
+    } finally {
+      state.pendingStroke = null;
+      state.editBusy = false;
+      renderRepairPanel();
+      drawEditOverlay();
+      setStatus('就绪', 'idle');
+    }
+  }
+
+  function cancelRetouchDrag() {
+    const d = state.retouchDrag;
+    const wrap = $('#canvas-wrap');
+    if (d) { try { if (wrap && wrap.hasPointerCapture && wrap.hasPointerCapture(d.pointerId)) wrap.releasePointerCapture(d.pointerId); } catch (e) { /* ignore */ } }
+    state.retouchDrag = null;
+    state.pendingStroke = null;
+    drawEditOverlay();
+  }
+
+  function onEditPointerDown(ev) {
+    if (!state.file || !state.tool) return;
+    if (ev.button === 1 || ev.button === 2 || state.spacePan) return;
+    if (state.editBusy || state.cropBusy) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (state.tool === 'crop') startCropDrag(ev);
+    else startRetouchDrag(ev);
+  }
+
+  function onEditPointerMove(ev) {
+    if (!state.file || !state.tool) return;
+    if (state.cropDrag && ev.pointerId === state.cropDrag.pointerId) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      updateCropDrag(ev);
+      return;
+    }
+    if (state.retouchDrag && ev.pointerId === state.retouchDrag.pointerId) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      updateRetouchDrag(ev);
+      return;
+    }
+    if (state.tool === 'heal' || state.tool === 'clone' || state.tool === 'crop') {
+      const p = canvasPoint(ev);
+      state.overlayHover = [p.u, p.v];
+      drawEditOverlay();
+    }
+  }
+
+  function onEditPointerUp(ev) {
+    if (state.cropDrag && ev.pointerId === state.cropDrag.pointerId) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      finishCropDrag(ev);
+      return;
+    }
+    if (state.retouchDrag && ev.pointerId === state.retouchDrag.pointerId) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      finishRetouchDrag(ev);
+    }
+  }
+
+  function onEditPointerCancel(ev) {
+    if (state.cropDrag && ev.pointerId === state.cropDrag.pointerId) { ev.stopPropagation(); cancelCropDrag(); return; }
+    if (state.retouchDrag && ev.pointerId === state.retouchDrag.pointerId) { ev.stopPropagation(); cancelRetouchDrag(); }
+  }
+
+  function drawStrokePreview(ctx, stroke, W, H, alphaScale) {
+    if (!stroke) return;
+    const pts = Array.isArray(stroke.points) ? stroke.points : [];
+    if (!pts.length) return;
+    const r = Math.max(2, (Number(stroke.r) || 0.01) * W);
+    const isClone = stroke.mode === 'clone';
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = r * 2;
+    ctx.strokeStyle = isClone ? `rgba(70,160,255,${0.30 * alphaScale})` : `rgba(255,88,72,${0.30 * alphaScale})`;
+    ctx.fillStyle = ctx.strokeStyle;
+    if (pts.length === 1) {
+      ctx.beginPath();
+      ctx.arc(pts[0][0] * W, pts[0][1] * H, r, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0] * W, pts[0][1] * H);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0] * W, pts[i][1] * H);
+      ctx.stroke();
+    }
+    const last = pts[pts.length - 1];
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = isClone ? 'rgba(190,230,255,0.95)' : 'rgba(255,220,215,0.95)';
+    ctx.beginPath();
+    ctx.arc(last[0] * W, last[1] * H, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawEditOverlay() {
+    const cv = $('#edit-overlay');
+    const wrap = $('#canvas-wrap');
+    if (!cv || !wrap) return;
+    const r = wrap.getBoundingClientRect();
+    const W = Math.max(1, Math.round(r.width)), H = Math.max(1, Math.round(r.height));
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const pw = Math.max(1, Math.round(W * dpr)), ph = Math.max(1, Math.round(H * dpr));
+    if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph; }
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    if (!state.file || !state.tool) return;
+
+    if (state.tool === 'crop') {
+      const d = state.cropDrag;
+      const rect = d ? d.rect : { left: 0, top: 0, right: 1, bottom: 1 };
+      const x = rect.left * W, y = rect.top * H, w = Math.max(1, (rect.right - rect.left) * W), h = Math.max(1, (rect.bottom - rect.top) * H);
+      if (d) {
+        ctx.fillStyle = 'rgba(0,0,0,0.48)';
+        ctx.fillRect(0, 0, W, y);
+        ctx.fillRect(0, y + h, W, Math.max(0, H - y - h));
+        ctx.fillRect(0, y, x, h);
+        ctx.fillRect(x + w, y, Math.max(0, W - x - w), h);
+      }
+      ctx.save();
+      ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(x + 1.5, y + 1.5, Math.max(1, w - 3), Math.max(1, h - 3));
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(x + 1.5, y + 1.5, Math.max(1, w - 3), Math.max(1, h - 3));
+      // 三分线
+      ctx.strokeStyle = 'rgba(255,255,255,0.42)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      for (let i = 1; i <= 2; i++) {
+        ctx.beginPath(); ctx.moveTo(x + w * i / 3, y); ctx.lineTo(x + w * i / 3, y + h); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(x, y + h * i / 3); ctx.lineTo(x + w, y + h * i / 3); ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      if (d) {
+        const hs = 9;
+        const pts = [[x, y], [x + w / 2, y], [x + w, y], [x, y + h / 2], [x + w, y + h / 2], [x, y + h], [x + w / 2, y + h], [x + w, y + h]];
+        pts.forEach(([hx, hy]) => {
+          ctx.fillStyle = '#ffffff';
+          ctx.strokeStyle = 'rgba(0,0,0,0.8)';
+          ctx.lineWidth = 1.5;
+          ctx.fillRect(hx - hs / 2, hy - hs / 2, hs, hs);
+          ctx.strokeRect(hx - hs / 2, hy - hs / 2, hs, hs);
+        });
+      } else {
+        // 四角 L 形把手，提示可拖动边缘或画面内框选
+        const L = 18;
+        ctx.strokeStyle = 'rgba(0,0,0,0.8)';
+        ctx.lineWidth = 4;
+        const corners = [[x + 3, y + 3, 1, 1], [x + w - 3, y + 3, -1, 1], [x + 3, y + h - 3, 1, -1], [x + w - 3, y + h - 3, -1, -1]];
+        corners.forEach(([cx, cy, sx, sy]) => {
+          ctx.beginPath(); ctx.moveTo(cx + L * sx, cy); ctx.lineTo(cx, cy); ctx.lineTo(cx, cy + L * sy); ctx.stroke();
+        });
+        ctx.strokeStyle = '#ffe27a';
+        ctx.lineWidth = 1.6;
+        corners.forEach(([cx, cy, sx, sy]) => {
+          ctx.beginPath(); ctx.moveTo(cx + L * sx, cy); ctx.lineTo(cx, cy); ctx.lineTo(cx, cy + L * sy); ctx.stroke();
+        });
+      }
+      ctx.restore();
+      return;
+    }
+
+    // 修复画笔 / 仿制图章叠加层
+    const brushR = Math.max(2, state.brushRadius * W);
+    const isClone = state.tool === 'clone';
+    const accent = isClone ? '#5ab4ff' : '#ff7b6e';
+    if (state.pendingStroke) drawStrokePreview(ctx, state.pendingStroke, W, H, 0.85);
+    if (state.retouchDrag && state.retouchDrag.stroke) drawStrokePreview(ctx, state.retouchDrag.stroke, W, H, 1);
+    if (isClone && state.cloneSource) {
+      const sx = state.cloneSource[0] * W, sy = state.cloneSource[1] * H;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(0,0,0,0.8)';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath(); ctx.arc(sx, sy, brushR, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = '#4be08a';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(sx, sy, brushR, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(sx - 7, sy); ctx.lineTo(sx + 7, sy); ctx.moveTo(sx, sy - 7); ctx.lineTo(sx, sy + 7); ctx.stroke();
+      ctx.restore();
+    }
+    const hov = state.overlayHover;
+    if (hov) {
+      const hx = hov[0] * W, hy = hov[1] * H;
+      ctx.save();
+      if (isClone && state.cloneSource && (state.retouchDrag || true)) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(state.cloneSource[0] * W, state.cloneSource[1] * H);
+        ctx.lineTo(hx, hy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath(); ctx.arc(hx, hy, brushR, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(hx, hy, brushR, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.9)';
+      ctx.beginPath(); ctx.arc(hx, hy, 1.4, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  // ---------- Export As 预览 / 批量预计大小 ----------
+  function scheduleExportPreview() {
+    if (state.exportPreviewTimer) clearTimeout(state.exportPreviewTimer);
+    state.exportPreviewTimer = setTimeout(() => {
+      state.exportPreviewTimer = null;
+      refreshExportPreview();
+    }, 240);
+  }
+
+  async function refreshExportPreview() {
+    if (!state.file) { state.exportPreview = null; renderExportPreview(); return; }
+    const o = state.output || { format: 'jpg', bits: 8, quality: 98 };
+    const req = ++state.exportPreviewReq;
+    try {
+      const res = await apiPost('/api/export/preview', { format: o.format, bits: o.bits, quality: o.quality });
+      if (req !== state.exportPreviewReq) return;
+      state.exportPreview = res && res.ok ? res : { error: true };
+    } catch (err) {
+      if (req !== state.exportPreviewReq) return;
+      state.exportPreview = { error: true, message: err.message || String(err) };
+    }
+    renderExportPreview();
+  }
+
+  function renderExportPreview() {
+    const box = $('#export-preview-box');
+    if (!box) return;
+    const st = state.exportPreview;
+    if (!state.file) { box.classList.add('hidden'); return; }
+    if (!st) { box.classList.remove('hidden'); const note = $('#export-preview-note'); if (note) note.textContent = '正在计算预计大小…'; return; }
+    box.classList.remove('hidden');
+    const img = $('#export-preview-img');
+    const size = $('#export-preview-size');
+    const dims = $('#export-preview-dims');
+    const note = $('#export-preview-note');
+    if (st.error) {
+      if (size) size.textContent = '—';
+      if (dims) dims.textContent = '预览不可用';
+      if (note) note.textContent = st.message || '无法估算导出大小';
+      return;
+    }
+    if (img && st.preview_url && img.getAttribute('src') !== st.preview_url) img.src = st.preview_url;
+    const fmtName = st.format === 'jpg' ? 'JPEG' : String(st.format || '').toUpperCase();
+    const spec = st.format === 'jpg' ? `${fmtName} · Q${st.quality}` : `${fmtName} · ${st.bits}-bit`;
+    if (size) size.textContent = `约 ${fmtBytes(st.estimated_bytes)}`;
+    if (dims) dims.textContent = `${st.width}×${st.height} px · ${spec}`;
+    if (note) note.textContent = st.method === 'uncompressed-exact' ? 'TIFF 无压缩：这是精确的文件大小（不含 ICC 少量开销）。' : '预计大小由当前预览试编码外推，实际文件随画面细节浮动。';
+  }
+
+  function scheduleBatchEstimate() {
+    if (state.batchEstimateTimer) clearTimeout(state.batchEstimateTimer);
+    state.batchEstimateTimer = setTimeout(() => {
+      state.batchEstimateTimer = null;
+      refreshBatchEstimate();
+    }, 260);
+  }
+
+  async function refreshBatchEstimate() {
+    const lib = state.library || [];
+    if (!lib.length) { state.batchEstimate = null; renderBatchEstimate(); return; }
+    const b = state.batch || { format: 'jpg', bits: 8, quality: 98 };
+    const req = ++state.batchEstimateReq;
+    try {
+      const res = await apiPost('/api/export/estimate', { format: b.format, bits: b.bits, quality: b.quality });
+      if (req !== state.batchEstimateReq) return;
+      state.batchEstimate = res && res.ok ? res : { error: true };
+    } catch (err) {
+      if (req !== state.batchEstimateReq) return;
+      state.batchEstimate = { error: true, message: err.message || String(err) };
+    }
+    renderBatchEstimate();
+  }
+
+  function renderBatchEstimate() {
+    const box = $('#batch-preview-box');
+    if (!box) return;
+    const st = state.batchEstimate;
+    if (!st) { box.classList.remove('hidden'); const size = $('#batch-est-size'); if (size) size.textContent = '正在估算…'; const dims = $('#batch-est-dims'); if (dims) dims.textContent = '—'; return; }
+    box.classList.remove('hidden');
+    const img = $('#batch-preview-img');
+    const size = $('#batch-est-size');
+    const dims = $('#batch-est-dims');
+    const note = $('#batch-est-note');
+    if (st.error) {
+      if (size) size.textContent = '—';
+      if (dims) dims.textContent = '估算不可用';
+      if (note) note.textContent = st.message || '无法估算批量大小';
+      return;
+    }
+    if (img && st.preview_url && img.getAttribute('src') !== st.preview_url) img.src = st.preview_url;
+    const count = Math.max(1, Number(st.count) || 1);
+    const fmtName = st.format === 'jpg' ? 'JPEG' : String(st.format || '').toUpperCase();
+    const spec = st.format === 'jpg' ? `${fmtName} · Q${st.quality}` : `${fmtName} · ${st.bits}-bit`;
+    if (size) size.textContent = `约 ${fmtBytes(st.estimated_bytes)}`;
+    if (dims) dims.textContent = `${count} 张 · 平均约 ${fmtBytes(Math.round(st.estimated_bytes / count))}/张 · ${spec}`;
+    if (note) note.textContent = st.note || '预计总大小按当前照片预览试编码外推到各张像素数，实际以写出文件为准。';
+  }
+
   function updateOutputFormatUi() {
     const o = state.output;
     $$('#format-seg button').forEach((b) => b.classList.toggle('active', b.dataset.format === o.format));
@@ -2919,7 +4581,10 @@
     const hint = $('#bits-hint');
     if (hint) {
       if (o.format === 'tif') hint.textContent = 'TIFF 支持 8 / 16-bit 无压缩 RGB（灰度模式自动按 Gray 输出）；16-bit 采用 14-bit 左移 2 位并复制高 2 位，适合归档与继续调色。';
-      else if (o.format === 'jpg') hint.textContent = `JPEG 固定 8-bit（sRGB ICC）· 当前 Q${o.quality}${o.quality >= 95 ? ' 使用 4:4:4 无色度抽样（接近无损，文件更大）' : (o.quality >= 90 ? ' 使用 4:2:2' : ' 使用 4:2:0')}；16-bit 请选择 TIFF 或 PNG。`;
+      else if (o.format === 'jpg') {
+        const chroma = o.quality >= 95 ? '使用 4:4:4 无色度抽样（接近无损，文件更大）' : (o.quality >= 90 ? '使用 4:2:2' : '使用 4:2:0');
+        hint.textContent = `JPEG 固定 8-bit（sRGB ICC）· 当前 Q${o.quality} · ${chroma}；16-bit 请选择 TIFF 或 PNG。`;
+      }
       else hint.textContent = 'PNG 支持 8 / 16-bit 无损压缩（每通道 16-bit 时嵌入 sRGB ICC，文件明显更大）；16-bit 采用 14-bit 左移 2 位并复制高 2 位，适合归档与继续调色。';
     }
     const ext = o.format === 'tif' ? 'tif' : o.format;
@@ -2937,6 +4602,7 @@
         : `${extU} · ${o.bits}-bit`;
       lbl.textContent = `导出当前照片（${spec}）`;
     }
+    scheduleExportPreview();
   }
 
   function setExportFormat(fmt) {
@@ -3175,7 +4841,7 @@
   // 界面控制：标签 / 菜单 / 8-bit 直方图数值 / 最近文件
   // ======================================================================
   function switchTab(tab) {
-    const valid = ['tone', 'curves', 'color', 'density', 'detail', 'output'];
+    const valid = ['tone', 'curves', 'color', 'hsl', 'density', 'detail', 'fx', 'repair', 'history', 'crop', 'output'];
     if (!valid.includes(tab)) return;
     state.activeTab = tab;
     $$('.tabs .tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
@@ -3185,6 +4851,12 @@
     if (tab === 'tone') requestAnimationFrame(() => drawHistogram());
     if (tab === 'density') requestAnimationFrame(() => { syncDensityControls(); drawDensityWaveform(); drawDensityCurves(); });
     if (tab === 'output') updateOutputFormatUi();
+    if (tab === 'history') renderHistoryPanel();
+    if (tab === 'repair') renderRepairPanel();
+    if (tab === 'crop') renderCropPanel();
+    if (tab === 'hsl' || tab === 'fx') renderFxPanel();
+    onTabChanged(tab);
+    requestAnimationFrame(() => drawEditOverlay());
   }
 
   function closeMenus() {
@@ -3466,8 +5138,22 @@
       if (e.key === 'Escape') {
         closeContextMenu();
         closeMenus();
+        if (state.zoomDrag) { e.preventDefault(); cancelZoomDrag(); return; }
+        if (state.panDrag) { e.preventDefault(); endPanDrag(); return; }
         if (state.grayDrag && state.grayDrag.active) { e.preventDefault(); cancelGrayDrag(); return; }
         if (state.densityPicker) { cancelDensityPicker(); return; }
+        const editModalOpen = $$('.modal-backdrop').some((m) => !m.classList.contains('hidden'));
+        if (!editModalOpen) {
+          if (state.targetDrag || state.targetMode) {
+            e.preventDefault();
+            if (state.targetDrag) endTargetDrag();
+            if (state.targetMode) setTargetMode(null);
+            return;
+          }
+          if (state.retouchDrag) { e.preventDefault(); cancelRetouchDrag(); return; }
+          if (state.cropDrag) { e.preventDefault(); cancelCropDrag(); return; }
+          if (state.tool) { e.preventDefault(); setTool(null); return; }
+        }
         $$('.modal-backdrop').forEach((m) => {
           if (!m.classList.contains('hidden')) {
             if (m.id === 'modal-scan' && state.scan.running) return;
@@ -3480,6 +5166,14 @@
       const tag = (e.target && e.target.tagName) || '';
       const typing = tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA';
       const modalOpen = $$('.modal-backdrop').some((m) => !m.classList.contains('hidden'));
+      if (!modalOpen && !typing && (e.code === 'Space' || e.key === ' ') && tag !== 'BUTTON' && tag !== 'A') {
+        e.preventDefault();
+        if (!state.spacePan) {
+          state.spacePan = true;
+          document.body.classList.add('pan-ready');
+        }
+        return;
+      }
       if (!modalOpen && !typing && !e.ctrlKey && !e.altKey && !e.metaKey) {
         if (e.code === 'Backslash' || e.key === '\\') {
           if (state.file) {
@@ -3510,10 +5204,19 @@
         if (k === 'o') { e.preventDefault(); openModal('modal-open'); }
         else if (k === 's' && state.file) { e.preventDefault(); runSave3f(); }
         else if (k === 'e' && state.file) { e.preventDefault(); runExport(); }
+        else if (k === 'z' && !e.shiftKey && state.file) { e.preventDefault(); historyUndo(); }
+        else if ((k === 'y' || (k === 'z' && e.shiftKey)) && state.file) { e.preventDefault(); historyRedo(); }
       }
     });
     document.addEventListener('keyup', (e) => {
       if (e.code === 'Backslash' || e.key === '\\') endCompareHold();
+      if (e.code === 'Space' || e.key === ' ') {
+        if (state.spacePan) {
+          state.spacePan = false;
+          document.body.classList.remove('pan-ready');
+          if (!state.panDrag) document.body.classList.remove('canvas-panning');
+        }
+      }
     });
 
     // 导入路径 / 浏览 / 文件夹 / 上传
@@ -3578,6 +5281,135 @@
     $('#corr-auto').addEventListener('click', runAutoLevels);
     $('#corr-reset').addEventListener('click', runReset);
 
+    // 修复 / 裁剪 / 史册 / 同卷 面板事件（4.8.9.1.9+）
+    $$('#repair-mode-seg button').forEach((b) => b.addEventListener('click', () => {
+      if (!state.file) return;
+      state.healMode = b.dataset.repairMode === 'clone' ? 'clone' : 'heal';
+      setTool(state.healMode);
+    }));
+    const repairRad = $('#repair-radius');
+    if (repairRad) repairRad.addEventListener('input', () => {
+      state.brushRadius = clamp(parseFloat(repairRad.value) || 0.01, 0.002, 0.04);
+      renderRepairPanel();
+      drawEditOverlay();
+    });
+    $('#repair-enabled')?.addEventListener('change', (e) => repairToggle(e.target.checked));
+    $('#repair-undo-stroke')?.addEventListener('click', () => repairClear('last'));
+    $('#repair-clear')?.addEventListener('click', () => {
+      const c = Number(((state.flexEdit || {}).heal || {}).count) || 0;
+      if (c > 0) repairClear('all');
+    });
+    $('#history-undo')?.addEventListener('click', historyUndo);
+    $('#history-redo')?.addEventListener('click', historyRedo);
+    $('#history-list')?.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-history-index]');
+      if (b) historyJump(Number(b.dataset.historyIndex));
+    });
+    $('#snapshot-save')?.addEventListener('click', saveSnapshotNow);
+    $('#snapshot-name')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveSnapshotNow(); } });
+    $('#snapshot-list')?.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-snap-act]');
+      if (!b) return;
+      const row = b.closest('[data-snap-id]');
+      if (!row) return;
+      if (b.dataset.snapAct === 'apply') applySnapshotNow(row.dataset.snapId);
+      else deleteSnapshotNow(row.dataset.snapId);
+    });
+    $('#roll-save')?.addEventListener('click', saveRollPresetNow);
+    $('#roll-name')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveRollPresetNow(); } });
+    $('#roll-list')?.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-roll-act]');
+      if (!b) return;
+      const row = b.closest('[data-roll-id]');
+      if (!row) return;
+      const act = b.dataset.rollAct;
+      if (act === 'delete') deleteRollPresetNow(row.dataset.rollId);
+      else applyRollPresetNow(row.dataset.rollId, act);
+    });
+    $('#crop-tool-toggle')?.addEventListener('click', () => setTool(state.tool === 'crop' ? null : 'crop'));
+    $('#crop-reset')?.addEventListener('click', cropReset);
+    $('#crop-auto')?.addEventListener('click', async () => {
+      if (!state.file || state.editBusy || state.actionBusy) return;
+      setStatus('检测黑边 / 画幅边缘…', 'busy');
+      await runEditAction(() => apiPost('/api/crop/auto', {}), '自动裁黑边失败');
+      setStatus('就绪', 'idle');
+    });
+
+    // HSL 颜色混合器 / 黑白胶片 / 特效 / 智能除尘 / 目标调整
+    $$('#hsl-bands .hsl-band').forEach((b) => b.addEventListener('click', () => setHslBand(b.dataset.hslBand)));
+    $$('#hsl-target-metric button').forEach((b) => b.addEventListener('click', () => {
+      state.targetMetric = b.dataset.hslMetric || 's';
+      syncFxControls();
+    }));
+    $('#btn-hsl-target')?.addEventListener('click', () => setTargetMode('hsl'));
+    $('#btn-curve-target')?.addEventListener('click', () => setTargetMode('curve'));
+    $('#btn-hsl-reset')?.addEventListener('click', resetHslNow);
+    $$('#mono-filter-seg button').forEach((b) => b.addEventListener('click', () => {
+      if (!state.file) return;
+      const flt = b.dataset.monoFilter || 'none';
+      fxSetPath('mono.filter', flt);
+      if (flt !== 'none') fxSetPath('mono.enabled', true);
+      syncFxControls();
+      scheduleDevelop(0, '黑白胶片滤镜');
+    }));
+    $$('input[data-fx-bind]').forEach((inp) => {
+      inp.addEventListener('input', () => commitFxSlider(inp, false));
+      inp.addEventListener('change', () => commitFxSlider(inp, true));
+    });
+    $$('[data-fx-toggle]').forEach((cb) => cb.addEventListener('change', () => {
+      if (!state.file) return;
+      const path = cb.dataset.fxToggle;
+      fxSetPath(path, !!cb.checked);
+      syncFxControls();
+      const label = path.startsWith('mono.') ? '黑白胶片开关' : (path.startsWith('grain.') ? '胶片颗粒开关' : '暗角开关');
+      scheduleDevelop(0, label);
+    }));
+    $('#fx-dust-sens')?.addEventListener('input', (e) => {
+      state.fxDustSens = clamp(parseInt(e.target.value, 10) || 50, 1, 100);
+      updateSliderFill(e.target);
+      const v = $('#fx-dust-sens-val'); if (v) v.textContent = String(state.fxDustSens);
+    });
+    $$('#dust-mode-seg button').forEach((b) => b.addEventListener('click', () => {
+      state.fxDustMode = b.dataset.dustMode || 'both';
+      syncFxControls();
+    }));
+    $('#btn-dust-detect')?.addEventListener('click', async () => {
+      if (!state.file || state.editBusy || state.actionBusy) return;
+      setStatus('智能除尘检测中…', 'busy');
+      await runEditAction(() => apiPost('/api/dust/detect', { sensitivity: state.fxDustSens, mode: state.fxDustMode }), '智能除尘失败');
+      setStatus('就绪', 'idle');
+    });
+    $('#btn-dust-clear')?.addEventListener('click', async () => {
+      if (!state.file || state.editBusy || state.actionBusy) return;
+      setStatus('清除智能除尘…', 'busy');
+      await runEditAction(() => apiPost('/api/dust/clear', {}), '清除智能除尘失败', { toast: true });
+      setStatus('就绪', 'idle');
+    });
+    $('#btn-fx-reset')?.addEventListener('click', async () => {
+      if (!state.file || state.editBusy || state.actionBusy) return;
+      setStatus('重置特效…', 'busy');
+      await runEditAction(() => apiPost('/api/fx/reset', {}), '重置特效失败');
+      setStatus('就绪', 'idle');
+    });
+    const bindCropSlider = (sel, key, labelSel, fmt) => {
+      const el = $(sel);
+      if (!el) return;
+      el.addEventListener('input', () => {
+        const num = parseFloat(el.value) || 0;
+        updateSliderFill(el);
+        const lb = $(labelSel);
+        if (lb) lb.textContent = fmt(num);
+        scheduleCropApply({ [key]: num }, 220);
+      });
+      el.addEventListener('change', () => {
+        const num = parseFloat(el.value) || 0;
+        applyCropNow({ [key]: num });
+      });
+    };
+    bindCropSlider('#crop-angle', 'angle', '#crop-angle-val', (v) => `${v.toFixed(1)}°`);
+    bindCropSlider('#crop-pv', 'perspective_v', '#crop-pv-val', (v) => String(Math.round(v)));
+    bindCropSlider('#crop-ph', 'perspective_h', '#crop-ph-val', (v) => String(Math.round(v)));
+
     // 去色罩 / Cineon 密度域面板
     const den = $('#density-enabled');
     if (den) den.addEventListener('change', async () => {
@@ -3603,12 +5435,27 @@
     });
     const canvasWrap = $('#canvas-wrap');
     if (canvasWrap) {
+      // 修复 / 裁剪工具优先于灰点与框选放大
+      canvasWrap.addEventListener('pointerdown', onEditPointerDown, true);
+      canvasWrap.addEventListener('pointermove', onEditPointerMove, true);
+      canvasWrap.addEventListener('pointerup', onEditPointerUp, true);
+      canvasWrap.addEventListener('pointercancel', onEditPointerCancel, true);
+      canvasWrap.addEventListener('pointerleave', () => {
+        if (!state.retouchDrag && !state.cropDrag) { state.overlayHover = null; drawEditOverlay(); }
+      });
       canvasWrap.addEventListener('click', onDensityCanvasClick, true);
       canvasWrap.addEventListener('pointerdown', onDensityCanvasPointerDown, true);
       canvasWrap.addEventListener('pointermove', onGrayPointerMove, true);
       canvasWrap.addEventListener('pointerup', onGrayPointerUp, true);
       canvasWrap.addEventListener('pointercancel', onGrayPointerCancel, true);
+      canvasWrap.addEventListener('pointerdown', onCanvasZoomPointerDown);
+      canvasWrap.addEventListener('pointermove', onCanvasZoomPointerMove);
+      canvasWrap.addEventListener('pointerup', onCanvasZoomPointerUp);
+      canvasWrap.addEventListener('pointercancel', onCanvasZoomPointerCancel);
+      canvasWrap.addEventListener('dblclick', onCanvasDblClick);
+      canvasWrap.addEventListener('mousedown', (ev) => { if (ev.button === 1 && state.file) ev.preventDefault(); });
     }
+    $('#viewport-scroll')?.addEventListener('wheel', onCanvasWheel, { passive: false });
     $$('[data-density-bind]').forEach((inp) => {
       const apply = () => {
         const cfg = densityCfg(true);
@@ -3666,8 +5513,16 @@
     $('#btn-next').addEventListener('click', () => navigateRecent(1));
     $('#btn-grid').addEventListener('click', toggleGrid);
     $$('#zoom-seg button').forEach((b) => b.addEventListener('click', () => setZoom(b.dataset.zoom === 'fit' ? 'fit' : 'actual', 1)));
-    $('#btn-zoom-in').addEventListener('click', () => zoomBy(1.25));
-    $('#btn-zoom-out').addEventListener('click', () => zoomBy(0.8));
+    $('#btn-zoom-in').addEventListener('click', () => zoomBy(1.2));
+    $('#btn-zoom-out').addEventListener('click', () => zoomBy(1 / 1.2));
+    const zoomSlider = $('#zoom-slider');
+    if (zoomSlider) zoomSlider.addEventListener('input', () => {
+      if (!state.file) return;
+      const v = clamp((parseFloat(zoomSlider.value) || 100) / 100, ZOOM_MIN, ZOOM_MAX);
+      updateSliderFill(zoomSlider);
+      if (state.zoom === 'actual' && Math.abs(v - currentZoomScale()) < 0.0005) return;
+      setZoom('actual', v, viewportAnchor());
+    });
     $('#btn-split').addEventListener('click', () => { if (state.file) setCompareMode(state.compareMode === 'split' ? 'developed' : 'split'); });
     $('#btn-before')?.addEventListener('click', () => { if (state.file) setCompareMode(state.compareMode === 'original' ? 'developed' : 'original'); });
     $$('.compare-btn').forEach((b) => b.addEventListener('click', () => { if (state.file) setCompareMode(b.dataset.compare); }));
@@ -3721,7 +5576,19 @@
       if (menu && !menu.classList.contains('hidden') && !e.target.closest('#ctx-menu')) closeContextMenu();
     });
     window.addEventListener('resize', closeContextMenu);
-    window.addEventListener('blur', () => { closeContextMenu(); endCompareHold(); });
+    window.addEventListener('blur', () => {
+      closeContextMenu();
+      endCompareHold();
+      if (state.zoomDrag) cancelZoomDrag();
+      if (state.targetDrag) endTargetDrag();
+      if (state.panDrag) endPanDrag();
+      if (state.spacePan) {
+        state.spacePan = false;
+        document.body.classList.remove('pan-ready');
+      }
+      document.body.classList.remove('canvas-panning');
+      document.body.classList.remove('zoom-dragging');
+    });
     window.addEventListener('scroll', closeContextMenu, true);
     const gridWrap = $('#canvas-wrap');
     if (gridWrap) gridWrap.classList.toggle('crop-off', !state.grid);

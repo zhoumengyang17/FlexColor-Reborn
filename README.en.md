@@ -7,7 +7,7 @@
 
 [简体中文](README.md) | **English**
 
-**A clean-room reimplementation of FlexColor 4.8.x** (Windows 4.8.9.1.7 / macOS 4.8.13.6) — a 3F (`.fff`) rendering
+**A clean-room reimplementation of FlexColor 4.8.x** (Windows 4.8.9.1.11 / macOS 4.8.13.10) — a 3F (`.fff`) rendering
 workbench, 14-bit image pipeline, Cineon density-domain orange-mask removal for
 3F / 16-bit linear TIFF, and a Flextight 848 scanner simulator.
 
@@ -20,23 +20,26 @@ are included, linked, or redistributed.**
 
 > **Platform-specific versioning:** the local application (UI / CLI / API),
 > Windows build, macOS build, docs and Release assets follow each platform's
-> Hasselblad FlexColor base plus one appended segment: **Windows `4.8.9.1.7`**
-> (FlexColor 4.8.9.1 + one segment) and **macOS `4.8.13.6`** (FlexColor 4.8.13 +
-> one segment). The GitHub Release tag is **`v4.8.13.6`** and carries both
+> Hasselblad FlexColor base plus one appended segment: **Windows `4.8.9.1.11`**
+> (FlexColor 4.8.9.1 + one segment) and **macOS `4.8.13.10`** (FlexColor 4.8.13 +
+> one segment). The GitHub Release tag is **`v4.8.13.10`** and carries both
 > platform builds. Historical Releases `v4.8.9.1.1`, `v4.8.9.1.2`,
 > `v4.8.9.1.3`, `v4.8.13.1`, `v4.8.13.2`, `v4.8.13.3`,
-> `v4.8.13.4` and `v4.8.13.5` remain unchanged.
+> `v4.8.13.4`, `v4.8.13.5`, `v4.8.13.6`, `v4.8.13.7`, `v4.8.13.8` and
+> `v4.8.13.9` remain unchanged.
 
 ![FlexColor Reborn workbench](assets/screenshots/01_workbench.png)
 
-## Downloads (Windows 4.8.9.1.7 / macOS 4.8.13.6)
+## Downloads (Windows 4.8.9.1.11 / macOS 4.8.13.10)
 
-- **Windows x64**: `FlexColor_Reborn_Setup_v4.8.9.1.7.exe` (installer, bundled Python runtime), `FlexColor_Reborn_Portable_v4.8.9.1.7.exe` / `.zip`.
-- **macOS Apple Silicon**: `FlexColor_Reborn_v4.8.13.6_macOS_arm64.dmg` / `.zip`.
-- **macOS Intel**: `FlexColor_Reborn_v4.8.13.6_macOS_x64.dmg` / `.zip`.
-- **Source**: `FlexColor-Reborn-v4.8.13.6-Source.zip`; all SHA-256 checksums are in `SHA256SUMS.txt` on the Release page.
+> All packages below are published on [Release v4.8.13.10](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/tag/v4.8.13.10); `/releases/latest/download/...` links always resolve to the current stable release.
 
-The macOS build is the same clean-room workbench with the same classic Hasselblad FlexColor / Windows 7 look and full feature set (3F/TIFF import, 14-bit pipeline, Cineon orange-mask removal, gray-point picker, developed-vs-original comparison, Camera Raw–style context menus, PixCake-style filmstrip cards, light/dark/auto theme, 8-language UI, library marks and batch export, Flextight 848 simulator). It ships as a native `.app` with Apple Silicon (arm64) and Intel (x64) builds, uses `~/Library/Application Support/FlexColor Reborn` for data, `osascript` native file/folder pickers, POSIX single-instance locking, `defaults read -g AppleInterfaceStyle` for the auto theme, and ⌘O / ⌘S / ⌘E shortcuts. The app is ad-hoc signed (no Developer ID): on first launch right-click → Open, or run `xattr -dr com.apple.quarantine "/Applications/FlexColor Reborn.app"`. Real Flextight 848 SCSI hardware transfer remains Windows-only. Build with `python tools/build_macos.py --arch arm64|x64` on macOS (see `.github/workflows/build-macos.yml`).
+- **Windows x64**: `FlexColor_Reborn_Setup_v4.8.9.1.11.exe` (installer, bundled Python runtime), `FlexColor_Reborn_Portable_v4.8.9.1.11.exe` / `.zip`.
+- **macOS Apple Silicon**: `FlexColor_Reborn_v4.8.13.10_macOS_arm64.dmg` / `.zip`.
+- **macOS Intel**: `FlexColor_Reborn_v4.8.13.10_macOS_x64.dmg` / `.zip`.
+- **Source**: `FlexColor-Reborn-v4.8.13.10-Source.zip`; all SHA-256 checksums are in `SHA256SUMS.txt` on the Release page.
+
+The macOS build is the same clean-room workbench with the same classic Hasselblad FlexColor / Windows 7 look and full feature set (3F/TIFF import, 14-bit pipeline, Cineon orange-mask removal, gray-point picker, HSL colour mixer, on-canvas target adjustments, auto border crop, lens/film effects, smart dust removal, repair/crop/history, developed-vs-original comparison, Camera Raw–style context menus, PixCake-style filmstrip cards, light/dark/auto theme, 8-language UI, library marks and batch export, Flextight 848 simulator). It ships as a native `.app` with Apple Silicon (arm64) and Intel (x64) builds, uses `~/Library/Application Support/FlexColor Reborn` for data, `osascript` native file/folder pickers, POSIX single-instance locking, `defaults read -g AppleInterfaceStyle` for the auto theme, and ⌘O / ⌘S / ⌘E shortcuts. The app is ad-hoc signed (no Developer ID): on first launch right-click → Open, or run `xattr -dr com.apple.quarantine "/Applications/FlexColor Reborn.app"`. Real Flextight 848 SCSI hardware transfer remains Windows-only. Build with `python tools/build_macos.py --arch arm64|x64` on macOS (see `.github/workflows/build-macos.yml`).
 
 ## What it is
 
@@ -94,6 +97,49 @@ core workflow from scratch:
   8 / 16-bit PNG; 16-bit matches TIFF 16-bit precision (14-bit shifted left by
   2 with top two bits replicated) and produces noticeably larger files. JPEG
   remains 8-bit and the UI points users to TIFF or PNG.
+- **Direct box zoom, pointer-anchored wheel zoom, pan & double-click (v4.8.9.1.8 / v4.8.13.7)**:
+  drag a left-button marquee on the photo to zoom into that region, with a live target
+  percentage label; release to fit and center the selection. Mouse wheel zooms around
+  the pointer, hold Space + drag (or middle-button drag) to pan, and double-click toggles
+  Fit / 100%. Esc cancels an active marquee. All gesture handlers yield to gray-point
+  picking/dragging, the split handle, compare-bar buttons and context menus.
+- **HSL mixer, target adjustments, auto crop, lens & film effects, smart dust removal (v4.8.9.1.11 / v4.8.13.10)**:
+  - **HSL colour mixer**: a new HSL tab with 8 bands (red / orange / yellow / green /
+    aqua / blue / purple / magenta) plus master hue, saturation and luminance, with
+    a saturation gate so neutral grays are not polluted by band edits.
+  - **Target adjustment tool**: drag a crosshair directly on the canvas — in the HSL
+    tab it samples the band and edits it; in Curves it adds / moves a curve point;
+    Esc exits.
+  - **Auto border crop**: detects and trims scan-edge black / white borders without
+    trimming clean images (the early 2 px false-crop bug was fixed).
+  - **Lens and film effects**: lens distortion and lateral chromatic aberration,
+    B&W film filters, Structure / Glow, film grain and vignette, all stored in the
+    non-destructive `FlexEdit.effects` stack and applied to previews, thumbnails,
+    auto-correct, exports and same-roll hand-off.
+  - **Smart dust removal**: separate bright / dark spot detection with sensitivity
+    0–100 and bright / dark / both modes, one-click detect and clear.
+  - **Zoom-out UX**: the minus button can zoom below Fit while staying centred, a
+    40%–150% zoom slider was added, and wheel zoom stays anchored at the pointer.
+- **Five Photoshop-style workflow features (v4.8.9.1.9 / v4.8.13.8)**:
+  - **Dust/scratch retouching**: a new Repair tab with a content-aware healing brush
+    (ring matching, feathered patch blend) and a fixed-offset clone stamp with a
+    movable sample point, brush size/opacity, undo-last-stroke and clear, persisted
+    per photo.
+  - **History, named snapshots and virtual copies**: up to 30 undo/redo/jump steps
+    and 30 named snapshots per photo in a new History tab; filmstrip context menu
+    creates virtual copies (`root_id~vcN`) sharing the source file with independent
+    edits and history.
+  - **True crop, straighten and perspective**: a new Crop tab with rotation
+    straighten (auto-scaled to avoid black corners), vertical/horizontal perspective,
+    on-canvas crop box, reset, and live output pixel dimensions.
+  - **Export As preview and estimated size**: the Output tab previews the rendered
+    result and estimates file size for the current format/bits/quality; batch export
+    shows a total size estimate. JPEG remains 8-bit; choose TIFF or PNG for 16-bit.
+  - **Non-destructive edit stack and roll hand-off**: a single `FlexEdit` record
+    stores crop/straighten/perspective/retouch strokes in `settings_list["FlexEdit"]`
+    and flows through preview, live preview, thumbnails, auto-correct and export via
+    `edits.apply_all`; save/apply/delete roll presets to hand settings to other
+    photos on the same roll without overwriting their crop/retouch or resolution.
 - **Developed vs. original comparison (v4.8.9.1.7 / v4.8.13.6)**: a
   three-state compare bar (Original / Split / Developed) at the top of the
   canvas, a left-column **View Original** toggle and a **Split Compare** command,
@@ -145,7 +191,7 @@ core workflow from scratch:
 - **Classic desktop UI with modern logic**: Aero-style title bar, seven-item menu
   bar, left parameter column, central preview canvas (fit / 100% / zoom / crop
   guide / draggable split compare), right-side tool tabs (Histogram, Curves,
-  Color, Density, Detail, Output), top command bar, and bottom filmstrip.
+  Color, HSL, Density, Detail, FX, Repair, History, Crop, Output), top command bar, and bottom filmstrip.
 
 ### Screenshots
 
@@ -157,11 +203,35 @@ core workflow from scratch:
 | --- | --- |
 | ![Density tool](assets/screenshots/13_density.png) | ![Density principles help](assets/screenshots/14_density_help.png) |
 
-| Before / after comparison (v4.8.9.1.7) | Camera Raw–style context menu (v4.8.9.1.7) |
+| Canvas box zoom (v4.8.9.1.9) | Zoomed result (v4.8.9.1.9) |
+| --- | --- |
+| ![Box zoom marquee](assets/screenshots/23_zoom_marquee.png) | ![Box zoom result](assets/screenshots/24_zoom_box_result.png) |
+
+| Crop / straighten / perspective (4.8.9.1.9) | Repair brush (4.8.9.1.9) |
+| --- | --- |
+| ![Crop and perspective](assets/screenshots/25_crop_angle.png) | ![Heal brush](assets/screenshots/27_repair_heal.png) |
+
+| History / snapshots (4.8.9.1.9) | Virtual copy (4.8.9.1.9) |
+| --- | --- |
+| ![History panel](assets/screenshots/29_history_panel.png) | ![Virtual copy](assets/screenshots/31_virtual_copy.png) |
+
+| Export As preview (4.8.9.1.9) | Batch size estimate (4.8.9.1.9) |
+| --- | --- |
+| ![Export As preview](assets/screenshots/32_export_as_preview.png) | ![Batch estimate](assets/screenshots/33_batch_estimate.png) |
+
+| HSL mixer (4.8.9.1.11) | Lens / film effects (4.8.9.1.11) |
+| --- | --- |
+| ![HSL mixer](assets/screenshots/35_hsl_panel.png) | ![FX panel](assets/screenshots/39_fx_panel.png) |
+
+| Target adjustment (4.8.9.1.11) | Smart dust removal (4.8.9.1.11) |
+| --- | --- |
+| ![HSL target adjustment](assets/screenshots/36_hsl_target_drag.png) | ![Dust detection](assets/screenshots/40_dust_detected.png) |
+
+| Before / after comparison (v4.8.9.1.11) | Camera Raw–style context menu (v4.8.9.1.11) |
 | --- | --- |
 | ![Compare original](assets/screenshots/17_compare_original.png) | ![Canvas context menu](assets/screenshots/17_context_menu_canvas.png) |
 
-| PixCake-style filmstrip cards (v4.8.9.1.7) | Windows installer |
+| PixCake-style filmstrip cards (v4.8.9.1.11) | Windows installer |
 | --- | --- |
 | ![Filmstrip marks](assets/screenshots/17_filmstrip_marks.png) | ![Installer](assets/screenshots/10_installer_welcome.png) |
 
@@ -169,24 +239,24 @@ core workflow from scratch:
 | --- |
 | ![Import dialog](assets/screenshots/15_open_dialog.png) |
 
-`assets/screenshots/` now holds **25 PNGs**: 22 current `4.8.9.1.7` UI/feature screenshots plus 3 Windows installer / finish / uninstaller screenshots. More screenshots are available in [`assets/screenshots/`](assets/screenshots/).
+`assets/screenshots/` now holds **52 PNGs**: 49 current `4.8.9.1.11` UI/feature/i18n screenshots plus 3 Windows installer / finish / uninstaller screenshots. More screenshots are available in [`assets/screenshots/`](assets/screenshots/).
 
 ## Download and install (Windows and macOS)
 
 Get the latest files from [GitHub Releases](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest)
-(release **v4.8.13.6**: Windows build **4.8.9.1.7**, macOS build **4.8.13.6**). No Python installation is
+(release **v4.8.13.10**: Windows build **4.8.9.1.11**, macOS build **4.8.13.10**). No Python installation is
 required.
 
 | Asset | Platform |
 | --- | --- |
-| [`FlexColor_Reborn_Setup_v4.8.9.1.7.exe`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_Setup_v4.8.9.1.7.exe) | Windows x64 installer |
-| [`FlexColor_Reborn_Portable_v4.8.9.1.7.exe`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_Portable_v4.8.9.1.7.exe) | Windows x64 single-file portable |
-| [`FlexColor_Reborn_Portable_v4.8.9.1.7.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_Portable_v4.8.9.1.7.zip) | Windows x64 folder portable |
-| [`FlexColor_Reborn_v4.8.13.6_macOS_arm64.dmg`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v4.8.13.6_macOS_arm64.dmg) | macOS Apple Silicon |
-| [`FlexColor_Reborn_v4.8.13.6_macOS_arm64.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v4.8.13.6_macOS_arm64.zip) | macOS Apple Silicon |
-| [`FlexColor_Reborn_v4.8.13.6_macOS_x64.dmg`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v4.8.13.6_macOS_x64.dmg) | macOS Intel |
-| [`FlexColor_Reborn_v4.8.13.6_macOS_x64.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v4.8.13.6_macOS_x64.zip) | macOS Intel |
-| [`FlexColor-Reborn-v4.8.13.6-Source.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor-Reborn-v4.8.13.6-Source.zip) | Source |
+| [`FlexColor_Reborn_Setup_v4.8.9.1.11.exe`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_Setup_v4.8.9.1.11.exe) | Windows x64 installer |
+| [`FlexColor_Reborn_Portable_v4.8.9.1.11.exe`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_Portable_v4.8.9.1.11.exe) | Windows x64 single-file portable |
+| [`FlexColor_Reborn_Portable_v4.8.9.1.11.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_Portable_v4.8.9.1.11.zip) | Windows x64 folder portable |
+| [`FlexColor_Reborn_v4.8.13.10_macOS_arm64.dmg`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v4.8.13.10_macOS_arm64.dmg) | macOS Apple Silicon |
+| [`FlexColor_Reborn_v4.8.13.10_macOS_arm64.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v4.8.13.10_macOS_arm64.zip) | macOS Apple Silicon |
+| [`FlexColor_Reborn_v4.8.13.10_macOS_x64.dmg`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v4.8.13.10_macOS_x64.dmg) | macOS Intel |
+| [`FlexColor_Reborn_v4.8.13.10_macOS_x64.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v4.8.13.10_macOS_x64.zip) | macOS Intel |
+| [`FlexColor-Reborn-v4.8.13.10-Source.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor-Reborn-v4.8.13.10-Source.zip) | Source |
 
 Sizes and SHA-256 checksums for every asset are listed in `SHA256SUMS.txt` on the Release page.
 
@@ -195,7 +265,7 @@ Also published on the Release: `README.md`, `README.en.md`, `LICENSE`,
 
 ### Installer (Windows)
 
-1. Run `FlexColor_Reborn_Setup_v4.8.9.1.7.exe` (Simplified Chinese, classic Windows
+1. Run `FlexColor_Reborn_Setup_v4.8.9.1.11.exe` (Simplified Chinese, classic Windows
    wizard). Choose installation folder, shortcuts, and whether to launch.
 2. Default install location is `%LOCALAPPDATA%\Programs\FlexColor Reborn`;
    **no administrator rights and no Python required**. App files are ~92 MB;
@@ -209,7 +279,7 @@ Also published on the Release: `README.md`, `README.en.md`, `LICENSE`,
 Silent options:
 
 ```powershell
-FlexColor_Reborn_Setup_v4.8.9.1.7.exe /S /DIR="D:\Apps\FlexColor Reborn" /NODESKTOP /NOSTARTMENU /NOLAUNCH
+FlexColor_Reborn_Setup_v4.8.9.1.11.exe /S /DIR="D:\Apps\FlexColor Reborn" /NODESKTOP /NOSTARTMENU /NOLAUNCH
 Uninstall.exe /S
 Uninstall.exe /S /PURGE
 ```
@@ -223,17 +293,17 @@ default user data is kept; `/PURGE` or the uninstaller checkbox removes it.
 
 ### Portable editions
 
-- **Single-file portable:** `FlexColor_Reborn_Portable_v4.8.9.1.7.exe` — copy
+- **Single-file portable:** `FlexColor_Reborn_Portable_v4.8.9.1.11.exe` — copy
   anywhere and double-click; extracts to a temp directory on first launch.
-- **Folder portable ZIP:** `FlexColor_Reborn_Portable_v4.8.9.1.7.zip` — extract and
+- **Folder portable ZIP:** `FlexColor_Reborn_Portable_v4.8.9.1.11.zip` — extract and
   run `FlexColorReborn.exe`.
 - Both create `FlexColor_Reborn_Data` beside the executable for samples, exports,
   and logs, and do not write the registry.
 
 ### macOS (Apple Silicon and Intel)
 
-1. Open `FlexColor_Reborn_v4.8.13.6_macOS_arm64.dmg` (M-series) or
-   `FlexColor_Reborn_v4.8.13.6_macOS_x64.dmg` (Intel), drag **FlexColor Reborn** to
+1. Open `FlexColor_Reborn_v4.8.13.10_macOS_arm64.dmg` (M-series) or
+   `FlexColor_Reborn_v4.8.13.10_macOS_x64.dmg` (Intel), drag **FlexColor Reborn** to
    **Applications**, and eject the disk image. The `.zip` builds contain the same
    `FlexColor Reborn.app`.
 2. The app is ad-hoc signed (no Apple Developer ID), so on first launch use
@@ -333,7 +403,92 @@ python tools\selftest_more.py
 python -m fcr doctor
 ```
 
-Windows 4.8.9.1.7 / macOS 4.8.13.6 verification summary:
+Windows 4.8.9.1.11 / macOS 4.8.13.10 verification summary:
+
+- **HSL / target adjustment / auto border crop (v4.8.9.1.11 / v4.8.13.10)**:
+  8-band HSL + master with a saturation gate; canvas crosshair target adjustment edits
+  HSL bands or adds / moves curve points and exits on Esc; `/api/crop/auto` trims
+  black / white scan borders without trimming clean images.
+- **Lens & film effects / smart dust removal**: distortion, lateral CA, B&W film
+  filters, Structure / Glow, film grain, vignette, plus bright / dark spot detection
+  with sensitivity 0–100 and one-click clear; all stored in non-destructive
+  `FlexEdit.effects` and inherited by same-roll presets (dust spots are per photo).
+- **Zoom-out UX**: the minus button can zoom below Fit while staying centred, a
+  40%–150% slider was added, and wheel zoom is pointer-anchored.
+- **Checks**: `pytest tests` **136 passed, 2 skipped, 18 subtests passed** on
+  Windows 11; `tools/ui_smoke.py` **86 / 86 passed**; new-feature browser check
+  **32 / 32 passed**; 8-language (including RTL) check **0 untranslated** and no JS
+  exceptions; `node --check app.js / i18n.js / i18n-data.js` passed. About dialog,
+  CLI/API and PE resources report **Windows `4.8.9.1.11`** and **macOS `4.8.13.10`**.
+- **Screenshots**: 52 PNGs in `assets/screenshots/` — 49 current `4.8.9.1.11`
+  UI/feature/i18n screenshots plus 3 installer wizard shots; personal paths redacted.
+- **Windows installer / portable (4.8.9.1.11)**: rebuilt
+  `FlexColor_Reborn_Setup_v4.8.9.1.11.exe` (52,465,664 B, SHA-256
+  `f91201b060232c8915bb427c645bc1cdf4fdd0ead0c9a74447a10dc9dd68ba37`), `FlexColor_Reborn_Portable_v4.8.9.1.11.exe` (52,284,095 B,
+  SHA-256 `bec3b6cb8dacb21f7a3065825a7645f8956182cd68eb6ba70dd469c60906c4c8`) and `FlexColor_Reborn_Portable_v4.8.9.1.11.zip`
+  (52,225,701 B, SHA-256 `23cb22414f39d74a3c689b1519cc570eb5759ff18a0f15c24074c8d781892f39`, 125 entries).
+  Silent install, single-file portable and folder portable E2E all passed (version,
+  HSL / FX / auto-crop / dust endpoints, single and batch export, raw preview,
+  silent uninstall cleanup); PE resources and `/api/state` report `4.8.9.1.11`.
+- **macOS (4.8.13.10)**: built and smoke-tested by the `Build macOS` workflow on both
+  arm64 and x64 runners (unit tests, ad-hoc signing, zip verification, headless
+  smoke, Info.plist version 4.8.13.10, minimum macOS 11.0) and attached to the same
+  Release; checksums are in `SHA256SUMS_macOS_arm64.txt` / `SHA256SUMS_macOS_x64.txt`.
+
+Historical Windows 4.8.9.1.9 / macOS 4.8.13.8 verification summary:
+
+- **124 passed, 2 skipped, 18 subtests passed** with `pytest tests` on
+  Windows 11; `tests/test_features_v48919.py` adds seven tests covering
+  retouch/crop/history/snapshots/virtual copies/roll presets/Export As preview
+  estimation and persistence. Version strings, About dialog, CLI/API and PE
+  resources report **Windows `4.8.9.1.9`** and **macOS `4.8.13.8`**.
+- **Five Photoshop-style features (v4.8.9.1.9 / v4.8.13.8)**: content-aware
+  healing brush and fixed-offset clone stamp with per-photo persistence; 30-step
+  history, 30 named snapshots per photo and virtual copies; true crop,
+  straighten (auto-scaled to avoid black corners) and perspective with live
+  output size; Export As preview and estimated file size for single and batch
+  export; non-destructive `FlexEdit` stack plus same-roll parameter
+  save/apply/delete without overwriting target crop/retouch or resolution.
+- **Real browser checks**: `tools/ui_smoke.py` **83 / 83 passed**; five-feature
+  browser check **31 passed, 0 failed**; eight-language new-panel check **0
+  untranslated strings**; `node --check app.js / i18n.js` passed.
+  `i18n-data.js` carries 1211 strings × 7 target languages + 13 help blocks.
+- **Screenshots**: 37 PNGs in `assets/screenshots/` — 34 current `4.8.9.1.9`
+  UI/feature screenshots (new 25–34: crop, heal, clone, history, snapshots,
+  virtual copy, Export As preview, batch estimate, dark crop) plus 3 installer
+  wizard shots; personal paths redacted.
+- **Windows installer / portable (4.8.9.1.9)**: rebuilt `FlexColor_Reborn_Setup_v4.8.9.1.9.exe` (52,392,448 B, SHA-256 `206dea2220f45ba6dd1745ab88594c8e047155b3276fe9390116ce6eff4c4ad4`), `FlexColor_Reborn_Portable_v4.8.9.1.9.exe` (52,220,008 B, SHA-256 `853ec9b7ed6f753c82b8570aef7439a260ebe0e220ecfc3c79d91bb005e3055c`) and `FlexColor_Reborn_Portable_v4.8.9.1.9.zip` (52,155,788 B, SHA-256 `650d2c9a6b52b2e805c6e62581e10238f6443f900c1fe2cae989443e0ab36a8a`, 125 entries, ZIP integrity and top-level directory verified); PE resources report 4.8.9.1.9. Silent installed, single-file portable and folder portable E2E all passed (version, crop/perspective, retouch, history/snapshots, roll presets, virtual copy, Export As preview/estimate, single and batch export, raw preview); silent uninstall removed the install directory and registry entry.
+- **macOS (4.8.13.8)**: metadata synced in source, docs and build scripts;
+  no CI run or push this round as requested, macOS packages will be built on
+  the next release.
+
+Historical Windows 4.8.9.1.8 / macOS 4.8.13.7 verification summary:
+
+- **110 passed, 2 skipped (112 tests)** on Windows 11; version strings, About
+  dialog, CLI/API, PE resources and docs report **Windows `4.8.9.1.8`** and
+  **macOS `4.8.13.7`**. This round was kept local as requested: no GitHub push,
+  Release or macOS CI run; macOS build metadata is updated for the next release.
+- **Canvas zoom & pan (v4.8.9.1.8 / v4.8.13.7)**: left-button marquee zooms to the
+  selected region and centers it, wheel zooms around the pointer, Space + drag or
+  middle-button drag pans, double-click toggles Fit / 100%; Esc cancels. Gesture
+  state clears on pointer cancel and window blur. `tools/ui_smoke.py` gained four
+  real CDP checks (83 / 83 passed, 24 current screenshots; 27 PNGs including 3
+  installer wizard shots).
+- **Eight-language localization**: headless Edge E2E passed (`E2E OK`);
+  `i18n-data.js` now carries 1005 strings × 7 target languages + 13 help blocks;
+  the new gesture tooltip was checked in all seven translations.
+- **Windows installer / portable (4.8.9.1.8)**: rebuilt
+  `FlexColor_Reborn_Setup_v4.8.9.1.8.exe` (52,285,952 B, SHA-256
+  `aad74a56e65cc28769aa0bcc53538a7000e5db6bf53eb1cb8b000e4ef28b6b07`),
+  `FlexColor_Reborn_Portable_v4.8.9.1.8.exe` (52,119,499 B, SHA-256
+  `5ee5c7b9d2ef2b0c2d33fe39b9affe5a7ae25bce1fdba2bb81dadabc202928a7`) and
+  `FlexColor_Reborn_Portable_v4.8.9.1.8.zip` (52,050,714 B, SHA-256
+  `ebbd1e969192c027cc817767feb3f12d336b81ca6954e13670a3e30cbea3d664`).
+  Silent installed, single-file portable and folder portable E2E all passed
+  (version, zoom assets, i18n, marks, single/batch export, raw preview); silent
+  uninstall removed the install directory and registry entry.
+
+Historical Windows 4.8.9.1.7 / macOS 4.8.13.6 verification summary:
 
 - **110 passed, 2 skipped (112 tests)** on Windows 11 (the skipped cases are the
   opt-in real firmware directory test and the POSIX file-lock test, which runs on

@@ -12,6 +12,7 @@ import json
 import mimetypes
 import os
 import platform
+import re
 import subprocess
 import sys
 import threading
@@ -29,11 +30,16 @@ from . import __version__, APP_NAME, APP_TITLE
 from . import demo as DEMO
 from . import density
 from . import dialogs
+from . import edits
+from . import effects
 from . import firmware as FW
+from . import geometry
 from . import holders as H
 from . import pipeline
 from . import pngio
 from . import protocol as P
+from . import retouch
+from . import rolls as rollmods
 from . import scanner as SC
 from . import settings as S
 from . import tiffio
@@ -203,7 +209,11 @@ class AppState:
         # 仅显影/编码走小图，保证拖动预览足够跟手，松开后再回全分辨率。
         self.live_raw_preview: np.ndarray | None = None
         self.raw_preview_jpeg: bytes = b""
+        self.raw_preview_base_u8: np.ndarray | None = None
+        self.raw_preview_geom_jpeg: bytes = b""
+        self._raw_geom_key: str = ""
         self.preview_jpeg: bytes = b""
+        self._analysis_u8: np.ndarray | None = None
         self.preview_rev = 0
         self.preview_size = (0, 0)
         self.last_hist: dict[str, Any] | None = None
@@ -227,6 +237,7 @@ class AppState:
         self.library_file = self.library_dir / "library.json"
         self.thumbs_dir = self.library_dir / "thumbs"
         self._library_last_save = 0.0
+        self._library_save_timer: threading.Timer | None = None
         # 供前端轮询的实时进度（不加锁读取，整体替换引用保证线程安全）
         self.batch_progress: dict[str, Any] | None = None
         self._load_library()
@@ -243,7 +254,8 @@ class AppState:
                 target = next((e for e in self.library if Path(e.get("path", "")).is_file()), None)
             if target is not None:
                 try:
-                    self.open_path(target["path"], settings_override=target.get("settings_list"))
+                    self.open_path(target["path"], settings_override=target.get("settings_list"),
+                                   library_id=target["id"])
                     return
                 except Exception as exc:  # noqa: BLE001
                     self.startup_error = f"恢复图库失败：{type(exc).__name__}: {exc}"
@@ -338,6 +350,27 @@ class AppState:
                     "color_label": raw.get("color_label") if raw.get("color_label") in LIBRARY_COLORS else "",
                     "settings_list": raw.get("settings_list"),
                 }
+                # 虚拟副本标记与非破坏编辑台账（重启后保持副本关系 / 历史 / 快照）
+                if raw.get("virtual_copy") and raw.get("root_id"):
+                    try:
+                        entry["copy_index"] = max(1, int(raw.get("copy_index") or 1))
+                    except (TypeError, ValueError):
+                        entry["copy_index"] = 1
+                    entry["virtual_copy"] = True
+                    entry["root_id"] = str(raw.get("root_id"))
+                hist = raw.get("history")
+                if isinstance(hist, list):
+                    clean_hist = [h for h in hist if isinstance(h, dict) and isinstance(h.get("settings"), dict)][-30:]
+                    if clean_hist:
+                        entry["history"] = clean_hist
+                        try:
+                            hi = int(raw.get("history_index", len(clean_hist) - 1))
+                        except (TypeError, ValueError):
+                            hi = len(clean_hist) - 1
+                        entry["history_index"] = max(0, min(hi, len(clean_hist) - 1))
+                snaps = raw.get("snapshots")
+                if isinstance(snaps, list):
+                    entry["snapshots"] = [s for s in snaps if isinstance(s, dict) and s.get("id") and isinstance(s.get("settings"), dict)][:30]
                 if any(e["id"] == pid for e in self.library):
                     continue
                 self.library.append(entry)
@@ -369,10 +402,33 @@ class AppState:
             self.library = []
             self._thumbs = {}
 
+    def _schedule_library_save(self, delay: float) -> None:
+        """非强制保存被节流时，安排一次空闲尾写，避免最后一次调整在退出前丢失。"""
+        if self._library_save_timer is not None:
+            return
+        timer = threading.Timer(max(0.2, delay), self._deferred_library_save)
+        timer.daemon = True
+        self._library_save_timer = timer
+        timer.start()
+
+    def _deferred_library_save(self) -> None:
+        with self.lock:
+            self._library_save_timer = None
+            if not self.root.exists():
+                return
+            self._save_library(force=True)
+
     def _save_library(self, force: bool = True) -> None:
         now = time.time()
         if not force and (now - self._library_last_save) < 1.5:
+            self._schedule_library_save(1.65 - (now - self._library_last_save))
             return
+        timer, self._library_save_timer = self._library_save_timer, None
+        if timer is not None:
+            try:
+                timer.cancel()
+            except Exception:  # noqa: BLE001
+                pass
         self._library_last_save = now
         try:
             self.library_dir.mkdir(parents=True, exist_ok=True)
@@ -440,6 +496,7 @@ class AppState:
             legacy = raw_preview if raw_max == 16383 else (raw_preview.astype(np.uint32) >> 2).astype(np.uint16)
             dev = pipeline.develop(legacy, corr, mirror=mirror)
             out8 = pipeline.pack_output(dev, corr, 8)
+        out8 = edits.apply_all(out8, settings_list)
         if out8.ndim == 2:
             out8 = np.repeat(out8[..., None], 3, axis=2)
         return out8
@@ -490,13 +547,17 @@ class AppState:
             self._save_library(force=True)
 
     def _upsert_entry(self, p: Path, info: dict[str, Any], settings_list: dict[str, Any] | None,
-                      select: bool = True) -> dict[str, Any]:
-        pid = self._path_id(p)
+                      select: bool = True, entry_id: str | None = None) -> dict[str, Any]:
+        pid = entry_id or self._path_id(p)
         entry = self._find_entry(pid)
         if entry is None:
             entry = {"id": pid, "path": str(p), "added_at": time.strftime("%Y-%m-%d %H:%M:%S"),
                      "thumb_rev": 0, "settings_list": None, "edited": False,
                      "exported": False, "rating": 0, "flag": "", "color_label": ""}
+            if entry_id and "~vc" in entry_id:
+                root_id = entry_id.split("~vc", 1)[0]
+                entry.update({"virtual_copy": True, "root_id": root_id,
+                              "copy_index": self._next_copy_index(root_id)})
             self.library.append(entry)
         entry.update({
             "name": p.name, "path": str(p), "width": info.get("width"), "height": info.get("height"),
@@ -508,6 +569,96 @@ class AppState:
         if select:
             self.active_id = pid
         return entry
+
+    def _next_copy_index(self, root_id: str) -> int:
+        used: set[int] = set()
+        for e in self.library:
+            if e.get("virtual_copy") and str(e.get("root_id")) == root_id:
+                try:
+                    used.add(int(e.get("copy_index") or 0))
+                except (TypeError, ValueError):
+                    pass
+        n = 1
+        while n in used:
+            n += 1
+        return n
+
+    def _ensure_entry_history(self, entry: dict[str, Any]) -> tuple[list[dict[str, Any]], int]:
+        hist = entry.get("history")
+        if not isinstance(hist, list) or not hist:
+            sl = entry.get("settings_list") if isinstance(entry.get("settings_list"), dict) else self.settings_list
+            hist = [{"label": "打开照片", "time": time.strftime("%H:%M:%S"),
+                     "ts": time.time(), "settings": copy.deepcopy(sl)}]
+            entry["history"] = hist
+            entry["history_index"] = 0
+        # 清理缺失 settings 的坏条目
+        hist = [h for h in hist if isinstance(h, dict) and isinstance(h.get("settings"), dict)]
+        if not hist:
+            hist = [{"label": "打开照片", "time": time.strftime("%H:%M:%S"),
+                     "ts": time.time(), "settings": copy.deepcopy(entry.get("settings_list") or {})}]
+        try:
+            idx = int(entry.get("history_index", len(hist) - 1))
+        except (TypeError, ValueError):
+            idx = len(hist) - 1
+        idx = max(0, min(idx, len(hist) - 1))
+        entry["history"] = hist
+        entry["history_index"] = idx
+        entry.setdefault("snapshots", [])
+        return hist, idx
+
+    def _history_public(self) -> dict[str, Any]:
+        entry = self._find_entry(self.active_id)
+        if entry is None or self.settings_list is None:
+            return {"entries": [], "index": -1, "can_undo": False, "can_redo": False}
+        hist, idx = self._ensure_entry_history(entry)
+        out_entries = [{"index": i, "label": str(h.get("label") or "调整"),
+                        "time": str(h.get("time") or ""), "current": i == idx}
+                       for i, h in enumerate(hist)]
+        return {"entries": out_entries, "index": idx,
+                "can_undo": idx > 0, "can_redo": idx < len(hist) - 1}
+
+    def _record_history(self, label: str, *, coalesce: bool = False) -> None:
+        entry = self._find_entry(self.active_id)
+        if entry is None or self.settings_list is None:
+            return
+        hist, idx = self._ensure_entry_history(entry)
+        label = str(label or "调整")
+        settings_copy = copy.deepcopy(self.settings_list)
+        if idx < len(hist) - 1:
+            hist = hist[:idx + 1]
+        if coalesce and hist and idx == len(hist) - 1 and hist[-1].get("label") == label:
+            hist[-1]["settings"] = settings_copy
+            hist[-1]["time"] = time.strftime("%H:%M:%S")
+            hist[-1]["ts"] = time.time()
+        else:
+            same = False
+            if hist and idx == len(hist) - 1:
+                try:
+                    same = json.dumps(hist[-1].get("settings"), sort_keys=True, ensure_ascii=False) == \
+                        json.dumps(settings_copy, sort_keys=True, ensure_ascii=False)
+                except Exception:  # noqa: BLE001
+                    same = False
+            if not same:
+                hist.append({"label": label, "time": time.strftime("%H:%M:%S"),
+                             "ts": time.time(), "settings": settings_copy})
+        if len(hist) > 30:
+            hist = hist[-30:]
+        entry["history"] = hist
+        entry["history_index"] = len(hist) - 1
+        self._save_library(force=False)
+
+    def _append_history_to_entry(self, entry: dict[str, Any], label: str) -> None:
+        """给非当前图库条目追加历史（批量自动校正 / 同卷参数批量应用）。"""
+        sl = entry.get("settings_list")
+        if not isinstance(sl, dict):
+            return
+        hist, _idx = self._ensure_entry_history(entry)
+        hist.append({"label": label, "time": time.strftime("%H:%M:%S"),
+                     "ts": time.time(), "settings": copy.deepcopy(sl)})
+        if len(hist) > 30:
+            hist = hist[-30:]
+        entry["history"] = hist
+        entry["history_index"] = len(hist) - 1
 
     def _clear_active_fields(self) -> None:
         if self.doc is not None:
@@ -523,6 +674,9 @@ class AppState:
         self.base_raw_preview = None
         self.live_raw_preview = None
         self.raw_preview_jpeg = b""
+        self.raw_preview_geom_jpeg = b""
+        self.raw_preview_base_u8 = None
+        self._raw_geom_key = ""
         self.preview_jpeg = b""
         self.preview_size = (0, 0)
         self.last_hist = None
@@ -542,6 +696,9 @@ class AppState:
         for e in self.library:
             pid = e["id"]
             path = Path(e.get("path", ""))
+            sl = e.get("settings_list") if isinstance(e.get("settings_list"), dict) else None
+            flex = edits.summary(sl) if sl else {"geometry": geometry.normalize_geometry({}),
+                                                   "heal": {"enabled": True, "count": 0}, "has_geometry": False}
             out.append({
                 "id": pid, "name": e.get("name") or path.name, "path": str(path),
                 "width": e.get("width"), "height": e.get("height"), "dpi": e.get("dpi"),
@@ -553,6 +710,13 @@ class AppState:
                 "thumb_rev": int(e.get("thumb_rev") or 0),
                 "thumb_url": f"/api/library/thumb/{pid}?v={int(e.get('thumb_rev') or 0)}",
                 "active": pid == self.active_id, "missing": not path.is_file(),
+                "virtual_copy": bool(e.get("virtual_copy")),
+                "root_id": str(e.get("root_id") or pid),
+                "copy_index": int(e.get("copy_index") or 0),
+                "has_geometry": bool(flex.get("has_geometry")),
+                "heal_count": int((flex.get("heal") or {}).get("count") or 0),
+                "history_count": len(e.get("history") or []),
+                "snapshot_count": len(e.get("snapshots") or []),
             })
         return out
 
@@ -739,19 +903,87 @@ class AppState:
             entry["missing"] = True
             self._save_library(force=True)
             raise ApiError(f"源文件不存在或已移动：{p}", 404)
-        return self.open_path(p, settings_override=entry.get("settings_list"))
+        return self.open_path(p, settings_override=entry.get("settings_list"), library_id=item_id)
+
+    def create_virtual_copy(self, item_id: str | None = None) -> dict[str, Any]:
+        """从指定（默认当前）照片创建虚拟副本：共享源文件，设置、历史与快照独立。"""
+        src = self._find_entry(item_id or self.active_id)
+        if src is None:
+            raise ApiError("图库中不存在该照片", 404)
+        if src["id"] == self.active_id:
+            self._sync_active_entry(save=False)
+        p = Path(src.get("path", ""))
+        if not p.is_file():
+            raise ApiError(f"源文件不存在或已移动：{p}", 404)
+        root_id = str(src.get("root_id") or src["id"]) if src.get("virtual_copy") else str(src["id"])
+        # 如果源本身是虚拟副本，用其根条目 id 生成新副本编号
+        base = self._find_entry(root_id) or src
+        n = self._next_copy_index(root_id)
+        new_id = f"{root_id}~vc{n}"
+        while self._find_entry(new_id) is not None:
+            n += 1
+            new_id = f"{root_id}~vc{n}"
+        src_sl = copy.deepcopy(src.get("settings_list") if isinstance(src.get("settings_list"), dict)
+                               else self.settings_list)
+        new_entry: dict[str, Any] = {
+            "id": new_id, "path": str(p), "name": src.get("name") or p.name,
+            "added_at": time.strftime("%Y-%m-%d %H:%M:%S"), "thumb_rev": 0,
+            "settings_list": src_sl, "edited": bool(src.get("edited")),
+            "exported": False, "rating": _clamp_rating(src.get("rating")),
+            "flag": src.get("flag") or "", "color_label": src.get("color_label") or "",
+            "width": src.get("width"), "height": src.get("height"), "dpi": src.get("dpi"),
+            "kind": src.get("kind") or "3f", "file_size": src.get("file_size"), "missing": False,
+            "virtual_copy": True, "root_id": root_id, "copy_index": n,
+            "snapshots": copy.deepcopy(src.get("snapshots") or []),
+        }
+        now = time.strftime("%H:%M:%S")
+        new_entry["history"] = [{"label": f"创建虚拟副本 {n}", "time": now, "ts": time.time(),
+                                 "settings": copy.deepcopy(src_sl)}]
+        new_entry["history_index"] = 0
+        # 生成独立缩略图（同一源图，复制现有缓存或重新读取）
+        thumb = None
+        try:
+            thumb = self.library_thumb_bytes(src["id"])
+        except Exception:  # noqa: BLE001
+            thumb = None
+        if not thumb:
+            try:
+                is_tiff = p.suffix.lower() in (".tif", ".tiff")
+                doc: ScanFile | TiffDocument = TiffDocument.open(p) if is_tiff else ScanFile.open(p)
+                try:
+                    raw_max = 65535 if is_tiff else 16383
+                    preview = doc.preview_raw(420)
+                    thumb = self._thumb_from_raw_preview(preview, raw_max, src_sl or doc.settings_list)
+                finally:
+                    doc.close()
+            except Exception:  # noqa: BLE001
+                thumb = None
+        idx = self.library.index(src) + 1
+        self.library.insert(idx, new_entry)
+        if thumb:
+            self._write_thumb(new_entry, thumb)
+        self._save_library(force=True)
+        st = self.state()
+        st["toast"] = f"已创建虚拟副本 · 副本 {n}"
+        return st
 
     def remove_library_item(self, item_id: str) -> dict[str, Any]:
         entry = self._find_entry(item_id)
         if entry is None:
             raise ApiError("图库中不存在该照片", 404)
-        idx = self.library.index(entry)
-        was_active = (item_id == self.active_id)
+        # 删除根条目时一并清理它的虚拟副本；删除虚拟副本只影响它自己
+        remove_ids = {item_id}
+        if not entry.get("virtual_copy"):
+            remove_ids |= {e["id"] for e in self.library
+                           if e.get("virtual_copy") and str(e.get("root_id")) == item_id}
+        idx = min(self.library.index(self._find_entry(i)) for i in remove_ids if self._find_entry(i) is not None)
+        was_active = self.active_id in remove_ids
         if was_active:
             self._sync_active_entry(save=False)
             self._clear_active_fields()
-        self.library = [e for e in self.library if e["id"] != item_id]
-        self._delete_thumb(item_id)
+        self.library = [e for e in self.library if e["id"] not in remove_ids]
+        for rid in remove_ids:
+            self._delete_thumb(rid)
         self._save_library(force=True)
         if was_active and self.library:
             nxt = self.library[min(idx, len(self.library) - 1)]
@@ -878,6 +1110,7 @@ class AppState:
                 base_sl = entry.get("settings_list") or copy.deepcopy(doc.settings_list)
                 sl = self._auto_correct_settings(preview, raw_max, base_sl)
                 entry["settings_list"] = sl
+                self._append_history_to_entry(entry, "批量自动校正")
                 try:
                     entry["edited"] = json.dumps(sl, sort_keys=True, ensure_ascii=False) != json.dumps(
                         doc.settings_list, sort_keys=True, ensure_ascii=False)
@@ -1091,10 +1324,12 @@ class AppState:
         return p.resolve()
 
     def open_path(self, raw_path: str | Path, *, preserve_scan_log: bool = False,
-                  settings_override: dict[str, Any] | None = None) -> dict[str, Any]:
+                  settings_override: dict[str, Any] | None = None,
+                  library_id: str | None = None) -> dict[str, Any]:
         p = self._resolve_input(str(raw_path)) if isinstance(raw_path, (str, Path)) else Path(raw_path)
         t0 = time.time()
-        if self.active_id and self.doc is not None and self.path is not None and self.path != p:
+        if self.active_id and self.doc is not None and self.path is not None and \
+                (self.path != p or (library_id is not None and self.active_id != library_id)):
             self._sync_active_entry(save=False)
         is_tiff = p.suffix.lower() in (".tif", ".tiff")
         if is_tiff:
@@ -1155,10 +1390,16 @@ class AppState:
             self.live_raw_preview = self.base_raw_preview
         self.preview_size = (int(self.base_raw_preview.shape[1]), int(self.base_raw_preview.shape[0]))
         gamma_encoded = raw_max == 16383
-        self.raw_preview_jpeg = encode_jpeg(
-            _raw_display_rgb(self.base_raw_preview, raw_max, gamma_encoded=gamma_encoded), 88)
+        raw_display_u8 = _raw_display_rgb(self.base_raw_preview, raw_max, gamma_encoded=gamma_encoded)
+        if raw_display_u8.ndim == 2:
+            raw_display_u8 = np.repeat(raw_display_u8[..., None], 3, axis=2)
+        self.raw_preview_base_u8 = np.ascontiguousarray(raw_display_u8)
+        self.raw_preview_jpeg = encode_jpeg(raw_display_u8, 88)
+        self.raw_preview_geom_jpeg = self.raw_preview_jpeg
+        self._raw_geom_key = ""
         # 登记/更新图库条目，再渲染预览（_render_preview 会同步缩略图与设置）
-        self._upsert_entry(p, info, self.settings_list, select=True)
+        entry = self._upsert_entry(p, info, self.settings_list, select=True, entry_id=library_id)
+        self._ensure_entry_history(entry)
         self._render_preview()
         self._add_recent(p, info)
         self._save_library(force=True)
@@ -1226,6 +1467,35 @@ class AppState:
         setting = S.current_setting(self.settings_list)
         return setting["ImageCorrection"], setting.get("ImageDescription") or {}
 
+    def _refresh_raw_preview_geometry(self) -> None:
+        """原片对比预览同步裁剪 / 拉直 / 透视：保留原始色调，仅套用几何变换以对齐成片画幅。"""
+        base = self.raw_preview_base_u8
+        if base is None or self.settings_list is None:
+            return
+        flex = edits.get_flexedit(self.settings_list)
+        geom = flex.get("geometry") or {}
+        try:
+            _corr, desc = self._current()
+            mirror = bool(desc.get("Mirror", False))
+        except Exception:  # noqa: BLE001
+            mirror = False
+        key = json.dumps({"geom": geom, "mirror": mirror}, sort_keys=True, ensure_ascii=False)
+        if key == self._raw_geom_key:
+            return
+        self._raw_geom_key = key
+        if mirror:
+            base = base[:, ::-1] if base.ndim == 2 else base[:, ::-1, :]
+        if geometry.is_identity(geom):
+            self.raw_preview_geom_jpeg = self.raw_preview_jpeg if not mirror else encode_jpeg(np.ascontiguousarray(base), 88)
+            return
+        try:
+            out = geometry.apply_geometry(base, geom)
+            if out.ndim == 2:
+                out = np.repeat(out[..., None], 3, axis=2)
+            self.raw_preview_geom_jpeg = encode_jpeg(np.ascontiguousarray(out), 88)
+        except Exception:  # noqa: BLE001 — 几何预览失败时退回未变换原片预览
+            self.raw_preview_geom_jpeg = self.raw_preview_jpeg
+
     def _legacy_raw(self, raw: np.ndarray) -> np.ndarray:
         """把 16-bit TIFF 输入降到 14-bit 供旧管线使用；3F 保持不变。"""
         if self.raw_max == 16383:
@@ -1241,8 +1511,10 @@ class AppState:
             out8 = density.pack_density(self.base_raw_preview, corr, 8, self.raw_max)
             if bool(desc.get("Mirror", False)):
                 out8 = out8[:, ::-1] if out8.ndim == 2 else out8[:, ::-1, :]
+            out8 = edits.apply_all(out8, self.settings_list)
             if out8.ndim == 2:
                 out8 = np.repeat(out8[..., None], 3, axis=2)
+            self._analysis_u8 = out8
             self.preview_jpeg = encode_jpeg(out8, 90)
             self.last_hist = _hist_from_u8(out8)
             self.last_stats = _stats_from_u8(out8)
@@ -1251,12 +1523,16 @@ class AppState:
             legacy_preview = self._legacy_raw(self.base_raw_preview)
             dev = pipeline.develop(legacy_preview, corr, mirror=bool(desc.get("Mirror", False)))
             out8 = pipeline.pack_output(dev, corr, 8)
+            out8 = edits.apply_all(out8, self.settings_list)
             if out8.ndim == 2:
                 out8 = np.repeat(out8[..., None], 3, axis=2)
+            self._analysis_u8 = out8
             self.preview_jpeg = encode_jpeg(out8, 90)
-            self.last_hist = pipeline.histogram_from_dev(dev)
-            self.last_stats = pipeline.stats_from_dev(dev)
+            self.last_hist = _hist_from_u8(out8)
+            self.last_stats = _stats_from_u8(out8)
             self.last_density = {"enabled": False}
+        self.preview_size = (int(out8.shape[1]), int(out8.shape[0]))
+        self._refresh_raw_preview_geometry()
         self.preview_rev += 1
         self.last_develop_ms = round((time.time() - t0) * 1000.0, 1)
         # 同步图库条目的独立设置与缩略图（限制落盘频率，避免拖动滑块时频繁写 JSON）
@@ -1287,6 +1563,7 @@ class AppState:
         out8 = density.pack_density(raw_live, corr, 8, self.raw_max)
         if bool(desc.get("Mirror", False)):
             out8 = out8[:, ::-1] if out8.ndim == 2 else out8[:, ::-1, :]
+        out8 = edits.apply_all(out8, self.settings_list)
         if out8.ndim == 2:
             out8 = np.repeat(out8[..., None], 3, axis=2)
         self.preview_jpeg = encode_jpeg(out8, 82)
@@ -1294,7 +1571,7 @@ class AppState:
         self.preview_rev += 1
         self.last_develop_ms = round((time.time() - t0) * 1000.0, 1)
 
-    def develop(self, settings: Any | None) -> dict[str, Any]:
+    def develop(self, settings: Any | None, label: str | None = None) -> dict[str, Any]:
         if self.settings_list is None:
             raise ApiError("尚未打开任何照片", 409)
         if settings is not None:
@@ -1311,6 +1588,7 @@ class AppState:
                 self.settings_list = S.normalize_settings_list(settings)
             except Exception as exc:
                 raise ApiError(f"设置数据无效：{exc}", 400)
+        self._record_history(str(label or "调整参数")[:40], coalesce=True)
         self._render_preview()
         return self.state()
 
@@ -1322,6 +1600,7 @@ class AppState:
         corr = S.preset_correction(preset_id)
         name = S.PRESET_INDEX[preset_id]["name"]
         self.settings_list = S.set_current_correction(self.settings_list, corr, name=name)
+        self._record_history(f"应用预设：{name}")
         self._render_preview()
         return self.state()
 
@@ -1329,6 +1608,7 @@ class AppState:
         if self.doc is None:
             raise ApiError("尚未打开任何照片", 409)
         self.settings_list = copy.deepcopy(self.doc.settings_list)
+        self._record_history("重置为文件原始设置")
         self._render_preview()
         return self.state()
 
@@ -1339,6 +1619,7 @@ class AppState:
             new_corr = copy.deepcopy(corr)
             density.auto_align(self.base_raw_preview, new_corr, self.raw_max)
             self.settings_list = S.set_current_correction(self.settings_list, new_corr)
+            self._record_history("自动色阶")
             self._render_preview()
             return self.state()
         try:
@@ -1347,6 +1628,7 @@ class AppState:
         except Exception as exc:
             raise ApiError(f"自动色阶失败：{exc}", 400)
         self.settings_list = S.set_current_correction(self.settings_list, new_corr)
+        self._record_history("自动色阶")
         self._render_preview()
         return self.state()
 
@@ -1366,6 +1648,7 @@ class AppState:
             cfg["OutputSpace"] = "sRGB"
         corr["DensityCorrection"] = density.safe_density(cfg)
         self._with_corr(corr)
+        self._record_history("启用去色罩引擎" if enabled else "关闭去色罩引擎")
         self._render_preview()
         return self.state()
 
@@ -1376,6 +1659,7 @@ class AppState:
         corr["DensityCorrection"] = cfg
         density.auto_align(self.base_raw_preview, corr, self.raw_max)
         self._with_corr(corr)
+        self._record_history("去色罩自动对齐")
         self._render_preview()
         return self.state()
 
@@ -1387,6 +1671,7 @@ class AppState:
         corr["DensityCorrection"] = cfg
         density.recalc_density_from_samples(self.base_raw_preview, corr, self.raw_max)
         self._with_corr(corr)
+        self._record_history("重置去色罩参数")
         self._render_preview()
         return self.state()
 
@@ -1415,6 +1700,7 @@ class AppState:
         if live and kind == "gray":
             self._render_preview_live()
         else:
+            self._record_history({"gray": "灰点校正", "base": "片基取样", "white": "白场取样"}.get(kind, "去色罩取样"))
             self._render_preview()
         return self.state()
 
@@ -1423,6 +1709,7 @@ class AppState:
         corr = copy.deepcopy(corr)
         density.clear_gray_point(corr)
         self._with_corr(corr)
+        self._record_history("清除灰点校准")
         self._render_preview()
         st = self.state()
         st["toast"] = "已清除灰点校准"
@@ -1447,12 +1734,396 @@ class AppState:
         except KeyError as exc:
             raise ApiError(str(exc), 404)
         self._with_corr(corr)
+        self._record_history("应用同卷去色罩参数")
         self._render_preview()
         return self.state()
 
     def density_delete_roll(self, roll_id: str) -> dict[str, Any]:
         density.delete_roll(self.root, str(roll_id))
         return self.state()
+
+    # ------------------------------------------------------------------
+    # 历史记录 / 命名快照 / 裁剪拉直透视 / 修复画笔 / 同卷参数
+    # ------------------------------------------------------------------
+    def history_jump(self, index: Any) -> dict[str, Any]:
+        entry = self._find_entry(self.active_id)
+        if entry is None or self.settings_list is None:
+            raise ApiError("尚未打开任何照片", 409)
+        hist, idx = self._ensure_entry_history(entry)
+        try:
+            target = int(index)
+        except (TypeError, ValueError):
+            raise ApiError("历史记录索引无效", 400)
+        if target < 0 or target >= len(hist):
+            raise ApiError("历史记录索引超出范围", 400)
+        if target == idx:
+            return self.state()
+        try:
+            self.settings_list = S.normalize_settings_list(copy.deepcopy(hist[target]["settings"]))
+        except Exception:
+            self.settings_list = copy.deepcopy(hist[target]["settings"])
+        entry["history_index"] = target
+        self._render_preview()
+        st = self.state()
+        st["toast"] = f"已回到历史步骤：{hist[target].get('label') or target + 1}"
+        return st
+
+    def history_undo(self) -> dict[str, Any]:
+        entry = self._find_entry(self.active_id)
+        if entry is None:
+            raise ApiError("尚未打开任何照片", 409)
+        _hist, idx = self._ensure_entry_history(entry)
+        if idx <= 0:
+            st = self.state()
+            st["toast"] = "已经是最早的历史步骤"
+            return st
+        return self.history_jump(idx - 1)
+
+    def history_redo(self) -> dict[str, Any]:
+        entry = self._find_entry(self.active_id)
+        if entry is None:
+            raise ApiError("尚未打开任何照片", 409)
+        hist, idx = self._ensure_entry_history(entry)
+        if idx >= len(hist) - 1:
+            st = self.state()
+            st["toast"] = "没有可重做的步骤"
+            return st
+        return self.history_jump(idx + 1)
+
+    def snapshot_save(self, name: Any) -> dict[str, Any]:
+        entry = self._find_entry(self.active_id)
+        if entry is None or self.settings_list is None:
+            raise ApiError("尚未打开任何照片", 409)
+        clean = re.sub(r"\s+", " ", str(name or "").strip())[:60]
+        if not clean:
+            raise ApiError("请填写快照名称", 400)
+        snaps = entry.get("snapshots") if isinstance(entry.get("snapshots"), list) else []
+        used = {str(s.get("id") or "") for s in snaps if isinstance(s, dict)}
+        base = f"snap_{int(time.time() * 1000)}"
+        sid = base
+        n = 1
+        while sid in used:
+            sid = f"{base}_{n}"
+            n += 1
+        snap = {"id": sid, "name": clean, "created": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "settings": copy.deepcopy(self.settings_list)}
+        snaps = [s for s in snaps if isinstance(s, dict)][:29]  # 最多保留 30 个
+        snaps.insert(0, snap)
+        entry["snapshots"] = snaps
+        self._save_library(force=True)
+        st = self.state()
+        st["toast"] = f"已保存命名快照：{clean}"
+        return st
+
+    def snapshot_apply(self, snap_id: Any) -> dict[str, Any]:
+        entry = self._find_entry(self.active_id)
+        if entry is None or self.settings_list is None:
+            raise ApiError("尚未打开任何照片", 409)
+        snaps = entry.get("snapshots") if isinstance(entry.get("snapshots"), list) else []
+        snap = next((s for s in snaps if str(s.get("id")) == str(snap_id)), None)
+        if snap is None:
+            raise ApiError("找不到该快照", 404)
+        try:
+            self.settings_list = S.normalize_settings_list(copy.deepcopy(snap.get("settings")))
+        except Exception:
+            self.settings_list = copy.deepcopy(snap.get("settings"))
+        self._record_history(f"载入快照：{snap.get('name')}")
+        self._render_preview()
+        st = self.state()
+        st["toast"] = f"已载入快照：{snap.get('name')}"
+        return st
+
+    def snapshot_delete(self, snap_id: Any) -> dict[str, Any]:
+        entry = self._find_entry(self.active_id)
+        if entry is None:
+            raise ApiError("尚未打开任何照片", 409)
+        snaps = entry.get("snapshots") if isinstance(entry.get("snapshots"), list) else []
+        new_snaps = [s for s in snaps if str(s.get("id")) != str(snap_id)]
+        if len(new_snaps) == len(snaps):
+            raise ApiError("找不到该快照", 404)
+        entry["snapshots"] = new_snaps
+        self._save_library(force=True)
+        st = self.state()
+        st["toast"] = "已删除快照"
+        return st
+
+    def crop_apply(self, updates: Any) -> dict[str, Any]:
+        if self.settings_list is None:
+            raise ApiError("尚未打开任何照片", 409)
+        if not isinstance(updates, dict):
+            raise ApiError("裁剪参数必须是对象", 400)
+        flex = edits.get_flexedit(self.settings_list)
+        cur = copy.deepcopy(flex["geometry"])
+        if isinstance(updates.get("geometry"), dict):
+            updates = updates["geometry"]
+        if isinstance(updates.get("crop"), dict):
+            cur["crop"].update(updates["crop"])
+        for key in ("angle", "perspective_v", "perspective_h"):
+            if key in updates and updates[key] is not None:
+                cur[key] = updates[key]
+        flex["geometry"] = geometry.normalize_geometry(cur)
+        self.settings_list = edits.set_flexedit(self.settings_list, flex)
+        self._record_history("裁剪 / 拉直 / 透视", coalesce=True)
+        self._render_preview()
+        return self.state()
+
+    def crop_reset(self) -> dict[str, Any]:
+        if self.settings_list is None:
+            raise ApiError("尚未打开任何照片", 409)
+        flex = edits.get_flexedit(self.settings_list)
+        flex["geometry"] = geometry.normalize_geometry({})
+        self.settings_list = edits.set_flexedit(self.settings_list, flex)
+        self._record_history("重置裁剪与透视")
+        self._render_preview()
+        st = self.state()
+        st["toast"] = "已重置裁剪、拉直与透视"
+        return st
+
+    def retouch_add(self, stroke: Any) -> dict[str, Any]:
+        if self.settings_list is None:
+            raise ApiError("尚未打开任何照片", 409)
+        ns = retouch.normalize_stroke(stroke)
+        if ns is None:
+            raise ApiError("修复笔画无效：需要 mode、r、points；仿制图章还需要取样点 src", 400)
+        flex = edits.get_flexedit(self.settings_list)
+        heal = flex["heal"]
+        if len(heal.get("strokes") or []) >= retouch.MAX_STROKES:
+            raise ApiError(f"修复笔画已达上限（{retouch.MAX_STROKES} 笔），请先移除部分修复", 400)
+        heal.setdefault("strokes", []).append(ns)
+        heal["enabled"] = True
+        self.settings_list = edits.set_flexedit(self.settings_list, flex)
+        self._record_history("仿制图章" if ns["mode"] == "clone" else "修复画笔")
+        self._render_preview()
+        return self.state()
+
+    def retouch_clear(self, mode: str = "last") -> dict[str, Any]:
+        if self.settings_list is None:
+            raise ApiError("尚未打开任何照片", 409)
+        flex = edits.get_flexedit(self.settings_list)
+        strokes = flex["heal"].get("strokes") or []
+        if not strokes:
+            st = self.state()
+            st["toast"] = "当前没有修复笔画"
+            return st
+        if mode == "all":
+            removed = len(strokes)
+            flex["heal"]["strokes"] = []
+            label = "清空全部修复"
+        else:
+            removed = 1
+            flex["heal"]["strokes"] = strokes[:-1]
+            label = "移除最后一笔修复"
+        self.settings_list = edits.set_flexedit(self.settings_list, flex)
+        self._record_history(label)
+        self._render_preview()
+        st = self.state()
+        st["toast"] = f"已移除 {removed} 笔修复" if mode != "all" else "已清空全部修复"
+        return st
+
+    def retouch_toggle(self, enabled: bool = True) -> dict[str, Any]:
+        if self.settings_list is None:
+            raise ApiError("尚未打开任何照片", 409)
+        flex = edits.get_flexedit(self.settings_list)
+        flex["heal"]["enabled"] = bool(enabled)
+        self.settings_list = edits.set_flexedit(self.settings_list, flex)
+        self._record_history("启用修复" if enabled else "暂停修复")
+        self._render_preview()
+        return self.state()
+
+    def fx_update(self, updates: Any, label: str = "调整效果") -> dict[str, Any]:
+        if self.settings_list is None:
+            raise ApiError("尚未打开任何照片", 409)
+        if not isinstance(updates, dict):
+            raise ApiError("效果参数必须是对象", 400)
+        flex = edits.get_flexedit(self.settings_list)
+        flex["effects"] = effects.merge_effects(flex.get("effects"), updates)
+        self.settings_list = edits.set_flexedit(self.settings_list, flex)
+        self._record_history(str(label or "调整效果")[:40], coalesce=True)
+        self._render_preview()
+        return self.state()
+
+    def fx_reset(self) -> dict[str, Any]:
+        if self.settings_list is None:
+            raise ApiError("尚未打开任何照片", 409)
+        flex = edits.get_flexedit(self.settings_list)
+        flex["effects"] = effects.default_effects()
+        self.settings_list = edits.set_flexedit(self.settings_list, flex)
+        self._record_history("重置全部效果")
+        self._render_preview()
+        st = self.state()
+        st["toast"] = "已重置 HSL、胶片与镜头效果"
+        return st
+
+    def crop_auto(self) -> dict[str, Any]:
+        if self.settings_list is None:
+            raise ApiError("尚未打开任何照片", 409)
+        if self._analysis_u8 is None:
+            self._render_preview()
+        det = effects.detect_borders(self._analysis_u8) if self._analysis_u8 is not None else None
+        st = self.state()
+        if det is None:
+            st["toast"] = "未检测到明显黑边或白边"
+            return st
+        flex = edits.get_flexedit(self.settings_list)
+        old = flex["geometry"]["crop"]
+        ow = old["right"] - old["left"]
+        oh = old["bottom"] - old["top"]
+        new_crop = {
+            "left": old["left"] + det["left"] * ow,
+            "top": old["top"] + det["top"] * oh,
+            "right": old["left"] + det["right"] * ow,
+            "bottom": old["top"] + det["bottom"] * oh,
+        }
+        cur = copy.deepcopy(flex["geometry"])
+        cur["crop"] = new_crop
+        flex["geometry"] = geometry.normalize_geometry(cur)
+        self.settings_list = edits.set_flexedit(self.settings_list, flex)
+        self._record_history("自动裁黑边 / 画幅边缘")
+        self._render_preview()
+        st = self.state()
+        st["toast"] = "已自动裁去检测到的黑边 / 白边"
+        return st
+
+    def dust_detect(self, sensitivity: Any = 50, mode: str = "both") -> dict[str, Any]:
+        if self.settings_list is None:
+            raise ApiError("尚未打开任何照片", 409)
+        flex = edits.get_flexedit(self.settings_list)
+        orig = effects.normalize_effects(flex.get("effects"))
+        work = copy.deepcopy(orig)
+        work["dust"] = {"enabled": True, "spots": []}
+        work["grain"]["enabled"] = False
+        flex["effects"] = work
+        self.settings_list = edits.set_flexedit(self.settings_list, flex)
+        self._render_preview()
+        spots = effects.detect_dust(self._analysis_u8, sensitivity, mode) if self._analysis_u8 is not None else []
+        flex = edits.get_flexedit(self.settings_list)
+        restored = copy.deepcopy(orig)
+        restored["dust"] = {"enabled": True, "spots": spots}
+        flex["effects"] = restored
+        self.settings_list = edits.set_flexedit(self.settings_list, flex)
+        self._record_history("智能除尘" if spots else "智能除尘（未发现灰尘）")
+        self._render_preview()
+        st = self.state()
+        st["dust_found"] = len(spots)
+        st["toast"] = f"智能除尘：检测并修复 {len(spots)} 处斑点" if spots else "未检测到明显灰尘斑点"
+        return st
+
+    def dust_clear(self) -> dict[str, Any]:
+        if self.settings_list is None:
+            raise ApiError("尚未打开任何照片", 409)
+        flex = edits.get_flexedit(self.settings_list)
+        fx = effects.normalize_effects(flex.get("effects"))
+        if not fx["dust"]["spots"]:
+            st = self.state()
+            st["toast"] = "当前没有除尘结果"
+            return st
+        fx["dust"] = {"enabled": True, "spots": []}
+        flex["effects"] = fx
+        self.settings_list = edits.set_flexedit(self.settings_list, flex)
+        self._record_history("清除智能除尘")
+        self._render_preview()
+        st = self.state()
+        st["toast"] = "已清除智能除尘结果"
+        return st
+
+    def rolls_save_current(self, name: Any) -> dict[str, Any]:
+        if self.settings_list is None:
+            raise ApiError("尚未打开任何照片", 409)
+        corr, desc = self._current()
+        flex = edits.get_flexedit(self.settings_list)
+        fx_copy = copy.deepcopy(flex.get("effects") or effects.default_effects())
+        fx_copy["dust"] = {"enabled": True, "spots": []}
+        try:
+            entry, _rolls = rollmods.save_roll_preset(
+                self.root, str(name or ""), copy.deepcopy(corr), copy.deepcopy(desc),
+                source_name=str(self.path.name if self.path else ""), effects=fx_copy)
+        except ValueError as exc:
+            raise ApiError(str(exc), 400)
+        st = self.state()
+        st["toast"] = f"已保存同卷参数：{entry['name']}"
+        return st
+
+    def rolls_apply(self, roll_id: Any, scope: str = "current", ids: Any = None) -> dict[str, Any]:
+        if self.settings_list is None:
+            raise ApiError("尚未打开任何照片", 409)
+        all_rolls = rollmods.load_roll_presets(self.root)
+        roll = next((r for r in all_rolls if str(r.get("id")) == str(roll_id)), None)
+        if roll is None:
+            raise ApiError("找不到该同卷参数", 404)
+        self._sync_active_entry(save=False)
+        active = self._find_entry(self.active_id)
+        if not active:
+            raise ApiError("尚未打开任何照片", 409)
+        if isinstance(ids, list) and ids:
+            wanted = {str(x) for x in ids}
+            targets = [e for e in self.library if e["id"] in wanted]
+            if active not in targets and active["id"] in wanted:
+                targets.append(active)
+        elif scope == "folder":
+            parent = os.path.normcase(str(Path(active.get("path", "")).parent))
+            targets = [e for e in self.library
+                       if os.path.normcase(str(Path(e.get("path", "")).parent)) == parent]
+        elif scope == "all":
+            targets = list(self.library)
+        else:
+            targets = [active]
+        if not targets:
+            raise ApiError("没有可应用的同卷照片", 400)
+        ok_count = 0
+        skipped = 0
+        for entry in targets:
+            is_active = entry["id"] == self.active_id
+            p = Path(entry.get("path", ""))
+            base_sl = entry.get("settings_list") if isinstance(entry.get("settings_list"), dict) else None
+            doc: ScanFile | TiffDocument | None = None
+            try:
+                if base_sl is None and not is_active:
+                    is_tiff = p.suffix.lower() in (".tif", ".tiff")
+                    doc = TiffDocument.open(p) if is_tiff else ScanFile.open(p)
+                    base_sl = copy.deepcopy(doc.settings_list)
+                if base_sl is None:
+                    base_sl = copy.deepcopy(self.settings_list)
+                new_sl = rollmods.apply_roll_preset(base_sl, roll)
+                if is_active:
+                    self.settings_list = new_sl
+                    self._record_history(f"应用同卷参数：{roll.get('name')}")
+                    self._render_preview()
+                else:
+                    entry["settings_list"] = new_sl
+                    entry["edited"] = True
+                    self._append_history_to_entry(entry, f"应用同卷参数：{roll.get('name')}")
+                    if p.is_file():
+                        try:
+                            if doc is None:
+                                is_tiff = p.suffix.lower() in (".tif", ".tiff")
+                                doc = TiffDocument.open(p) if is_tiff else ScanFile.open(p)
+                            raw_max = 65535 if p.suffix.lower() in (".tif", ".tiff") else 16383
+                            preview = doc.preview_raw(420)
+                            thumb = self._thumb_from_raw_preview(preview, raw_max, new_sl)
+                            if thumb:
+                                self._write_thumb(entry, thumb)
+                        except Exception:  # noqa: BLE001
+                            traceback.print_exc()
+                ok_count += 1
+            except Exception:  # noqa: BLE001
+                skipped += 1
+                traceback.print_exc()
+            finally:
+                if doc is not None:
+                    try:
+                        doc.close()
+                    except Exception:  # noqa: BLE001
+                        pass
+        self._save_library(force=True)
+        st = self.state()
+        st["toast"] = f"已应用同卷参数「{roll.get('name')}」到 {ok_count} 张照片" + (f"（{skipped} 张失败）" if skipped else "")
+        return st
+
+    def rolls_delete(self, roll_id: Any) -> dict[str, Any]:
+        rollmods.delete_roll_preset(self.root, str(roll_id))
+        st = self.state()
+        st["toast"] = "已删除同卷参数"
+        return st
 
     # ------------------------------------------------------------------
     # 导出 / 保存 3F
@@ -1484,6 +2155,145 @@ class AppState:
             p.parent.mkdir(parents=True, exist_ok=True)
             return p
         return self._unique_path(self.out_dir / default_name)
+
+    @staticmethod
+    def _norm_export_opts(fmt: Any, bits: Any, quality: Any) -> tuple[str, int, int, int]:
+        f = str(fmt or "tif").lower().strip()
+        f = {"tiff": "tif", "jpeg": "jpg"}.get(f, f)
+        if f not in ("tif", "jpg", "png"):
+            raise ApiError(f"不支持的导出格式：{fmt}", 400)
+        try:
+            b = int(bits)
+        except (TypeError, ValueError):
+            raise ApiError("位深必须是 8 或 16", 400)
+        if b not in (8, 16):
+            raise ApiError("位深必须是 8 或 16", 400)
+        try:
+            q = max(1, min(100, int(quality if quality is not None else 98)))
+        except (TypeError, ValueError):
+            q = 98
+        actual_bits = 16 if (f in ("tif", "png") and b == 16) else 8
+        return f, b, actual_bits, q
+
+    def _entry_output_dims(self, entry: dict[str, Any]) -> tuple[int, int, bool]:
+        sl = entry.get("settings_list") if isinstance(entry.get("settings_list"), dict) else {}
+        w = int(entry.get("width") or 0)
+        h = int(entry.get("height") or 0)
+        if w <= 0 or h <= 0:
+            w, h = (self.preview_size[0] or 1, self.preview_size[1] or 1)
+        ow, oh = edits.effective_size(w, h, sl)
+        gray = False
+        if sl.get("ImageSettings"):
+            try:
+                cur = S.current_setting(sl)
+                gray = S.mode(cur.get("ImageCorrection") or {}) in (2, 3, 5)
+            except Exception:  # noqa: BLE001
+                gray = False
+        return max(1, ow), max(1, oh), gray
+
+    def _preview_bpp(self, fmt: str, bits: int, quality: int, gray: bool) -> float:
+        """用当前预览试编码，得到每像素压缩字节数，用于估算全尺寸文件体积。"""
+        from PIL import Image
+        try:
+            if not self.preview_jpeg:
+                raise ValueError("no preview")
+            im = Image.open(io.BytesIO(self.preview_jpeg))
+            im = im.convert("L") if gray else im.convert("RGB")
+            px = max(1, im.width * im.height)
+            buf = io.BytesIO()
+            if fmt == "jpg":
+                subsampling = 0 if quality >= 95 else (1 if quality >= 90 else 2)
+                im.save(buf, format="JPEG", quality=quality, optimize=True, subsampling=subsampling)
+                return len(buf.getvalue()) / px
+            im.save(buf, format="PNG", compress_level=6)
+            return len(buf.getvalue()) / px
+        except Exception:  # noqa: BLE001
+            if fmt == "jpg":
+                return (0.16 if gray else 0.24) * (1.0 if quality >= 95 else 0.72)
+            return 0.92 if gray else 1.25
+
+    def export_preview(self, fmt: str = "jpg", bits: int = 8, quality: int = 98) -> dict[str, Any]:
+        """Export As 预览：返回成品尺寸、缩略预览 URL 与预计文件大小。"""
+        if self.doc is None or self.settings_list is None:
+            raise ApiError("尚未打开任何照片", 409)
+        f, b, actual_bits, q = self._norm_export_opts(fmt, bits, quality)
+        corr, _desc = self._current()
+        gray = S.mode(corr) in (2, 3, 5)
+        fw = int((self.file_info or {}).get("width") or self.preview_size[0] or 1)
+        fh = int((self.file_info or {}).get("height") or self.preview_size[1] or 1)
+        ow, oh = edits.effective_size(fw, fh, self.settings_list)
+        ow, oh = max(1, ow), max(1, oh)
+        channels = 1 if gray else 3
+        if f == "tif":
+            est = ow * oh * channels * (actual_bits // 8) + 8 + 4096 + (0 if gray else 3144)
+            method = "uncompressed-exact"
+        else:
+            bpp = self._preview_bpp(f, actual_bits, q, gray)
+            if f == "jpg":
+                est = bpp * ow * oh * 1.08 + 2048
+                method = "preview-trial-encode"
+            else:
+                bit_factor = 1.92 if actual_bits == 16 else 1.0
+                est = bpp * ow * oh * bit_factor + 1024
+                method = "preview-trial-encode"
+        return {
+            "ok": True, "format": f, "bits": actual_bits, "requested_bits": b,
+            "quality": q if f == "jpg" else None,
+            "width": int(ow), "height": int(oh), "pixels": "gray" if gray else "rgb",
+            "estimated_bytes": int(max(1, round(est))), "method": method,
+            "preview_url": f"/api/preview.jpg?rev={self.preview_rev}&t={int(time.time() * 1000)}",
+            "note": "预计大小由当前预览试编码并按像素数推算，实际以写出文件为准",
+        }
+
+    def export_estimate(self, fmt: str = "jpg", bits: int = 8, quality: int = 98,
+                        ids: Any = None) -> dict[str, Any]:
+        """批量导出前的预计大小与当前预览。"""
+        f, b, actual_bits, q = self._norm_export_opts(fmt, bits, quality)
+        targets = list(self.library)
+        if isinstance(ids, list) and ids:
+            wanted = {str(x) for x in ids}
+            targets = [e for e in targets if e["id"] in wanted]
+        if not targets:
+            if self.doc is not None and self.settings_list is not None:
+                targets = []
+                preview = self.export_preview(f, b, q)
+                return {"ok": True, "count": 1, "format": f, "bits": actual_bits, "quality": q if f == "jpg" else None,
+                        "estimated_bytes": preview["estimated_bytes"], "preview_url": preview["preview_url"],
+                        "width": preview["width"], "height": preview["height"]}
+            raise ApiError("图库为空，无法估算导出大小", 409)
+        active_entry = self._find_entry(self.active_id)
+        corr = S.current_setting(self.settings_list).get("ImageCorrection") if self.settings_list else {}
+        active_gray = S.mode(corr or {}) in (2, 3, 5)
+        total = 0.0
+        bpp_cache: dict[bool, float] = {}
+        for entry in targets:
+            ow, oh, gray = self._entry_output_dims(entry)
+            channels = 1 if gray else 3
+            if f == "tif":
+                total += ow * oh * channels * (actual_bits // 8) + 8 + 4096 + (0 if gray else 3144)
+            else:
+                # 预览试编码只做一次（按灰度/彩色），批量很大时避免每张重复编码
+                if gray not in bpp_cache:
+                    bpp_cache[gray] = self._preview_bpp(f, actual_bits, q, gray)
+                bpp = bpp_cache[gray]
+                if f == "jpg":
+                    total += bpp * ow * oh * 1.08 + 2048
+                else:
+                    total += bpp * ow * oh * (1.92 if actual_bits == 16 else 1.0) + 1024
+        aw = int((active_entry or {}).get("width") or (self.file_info or {}).get("width") or self.preview_size[0] or 1)
+        ah = int((active_entry or {}).get("height") or (self.file_info or {}).get("height") or self.preview_size[1] or 1)
+        if active_entry is not None:
+            aw, ah, _ = self._entry_output_dims(active_entry)
+        elif self.settings_list is not None:
+            aw, ah = edits.effective_size(aw, ah, self.settings_list)
+        return {
+            "ok": True, "count": len(targets), "format": f, "bits": actual_bits,
+            "quality": q if f == "jpg" else None,
+            "estimated_bytes": int(max(1, round(total))),
+            "preview_url": f"/api/preview.jpg?rev={self.preview_rev}&t={int(time.time() * 1000)}" if self.preview_jpeg else "",
+            "width": int(aw), "height": int(ah),
+            "note": "预计总大小按当前照片预览试编码外推到各张像素数，实际以写出文件为准",
+        }
 
     def export_image(self, fmt: str = "tif", bits: int = 8, quality: int = 98,
                      path: str | None = None, overwrite: bool = False) -> dict[str, Any]:
@@ -1523,6 +2333,7 @@ class AppState:
             packed = density.pack_density(raw_full, corr, actual_bits, self.raw_max)
             if mirror:
                 packed = packed[:, ::-1] if packed.ndim == 2 else packed[:, ::-1, :]
+            packed = edits.apply_all(packed, self.settings_list)
             gray = packed.ndim == 2
             icc = srgb_icc() if (out_space == "sRGB" and not gray) else b""
             if out_space == "sRGB":
@@ -1537,6 +2348,7 @@ class AppState:
             out_space = "legacy"
             dev = pipeline.develop(self._legacy_raw(raw_full), corr, mirror=mirror)
             packed = pipeline.pack_output(dev, corr, actual_bits)
+            packed = edits.apply_all(packed, self.settings_list)
             icc = srgb_icc()
             gray = packed.ndim == 2
         suffix = "." + ("tif" if fmt == "tif" else fmt)
@@ -1707,6 +2519,18 @@ class AppState:
         if self.settings_list is not None:
             corr = S.current_setting(self.settings_list).get("ImageCorrection") or {}
             active = S.preset_for_correction(corr)
+        hist_pub = self._history_public()
+        active_entry = self._find_entry(self.active_id)
+        snaps_pub = [{"id": s.get("id"), "name": s.get("name"), "created": s.get("created")}
+                     for s in ((active_entry or {}).get("snapshots") or []) if isinstance(s, dict)]
+        flex_pub = edits.summary(self.settings_list) if self.settings_list is not None else {
+            "geometry": geometry.normalize_geometry({}),
+            "heal": {"enabled": True, "count": 0}, "has_geometry": False}
+        fw = int((self.file_info or {}).get("width") or self.preview_size[0] or 0)
+        fh = int((self.file_info or {}).get("height") or self.preview_size[1] or 0)
+        eff = list(edits.effective_size(fw, fh, self.settings_list)) if (fw > 0 and fh > 0 and self.settings_list is not None) else list(self.preview_size)
+        active_virtual = bool((active_entry or {}).get("virtual_copy"))
+        active_root = str((active_entry or {}).get("root_id") or self.active_id or "")
         return {
             "app": {
                 "name": APP_NAME, "version": __version__, "title": APP_TITLE,
@@ -1734,6 +2558,16 @@ class AppState:
             "density": self.last_density or {"enabled": False},
             "density_rolls": density.load_rolls(self.root),
             "density_constants": {"black": 95, "grey18": 470, "white": 685, "max": 1023},
+            "history_entries": hist_pub["entries"],
+            "history_index": hist_pub["index"],
+            "can_undo": hist_pub["can_undo"],
+            "can_redo": hist_pub["can_redo"],
+            "snapshots": snaps_pub,
+            "roll_presets": [rollmods.roll_public(r) for r in rollmods.load_roll_presets(self.root)],
+            "flex_edit": flex_pub,
+            "effective_size": eff,
+            "active_virtual": active_virtual,
+            "active_root_id": active_root,
             "develop_ms": self.last_develop_ms,
             "recent": self.recent,
             "firmware": self.firmware_report,
@@ -1865,9 +2699,10 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError("没有预览图", 404)
             self._send(200, st.preview_jpeg, "image/jpeg")
         elif path == "/api/raw_preview.jpg":
-            if not st.raw_preview_jpeg:
+            payload = st.raw_preview_geom_jpeg or st.raw_preview_jpeg
+            if not payload:
                 raise ApiError("没有原片预览", 404)
-            self._send(200, st.raw_preview_jpeg, "image/jpeg")
+            self._send(200, payload, "image/jpeg")
         elif path.startswith("/api/library/thumb/"):
             item_id = path[len("/api/library/thumb/"):].strip("/")
             data = st.library_thumb_bytes(item_id)
@@ -1989,7 +2824,17 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/develop":
             if "settings" not in body:
                 raise ApiError("缺少 settings", 400)
-            self._json(st.develop(body.get("settings")))
+            self._json(st.develop(body.get("settings"), body.get("label")))
+        elif path == "/api/fx/update":
+            self._json(st.fx_update(body.get("effects"), str(body.get("label") or "调整效果")))
+        elif path == "/api/fx/reset":
+            self._json(st.fx_reset())
+        elif path == "/api/crop/auto":
+            self._json(st.crop_auto())
+        elif path == "/api/dust/detect":
+            self._json(st.dust_detect(body.get("sensitivity", 50), str(body.get("mode") or "both")))
+        elif path == "/api/dust/clear":
+            self._json(st.dust_clear())
         elif path == "/api/preset":
             self._json(st.apply_preset(str(body.get("id", ""))))
         elif path == "/api/auto-levels":
@@ -2013,6 +2858,43 @@ class Handler(BaseHTTPRequestHandler):
             self._json(st.density_apply_roll(str(body.get("id", ""))))
         elif path == "/api/density/roll/delete":
             self._json(st.density_delete_roll(str(body.get("id", ""))))
+        elif path == "/api/history/undo":
+            self._json(st.history_undo())
+        elif path == "/api/history/redo":
+            self._json(st.history_redo())
+        elif path == "/api/history/jump":
+            self._json(st.history_jump(body.get("index")))
+        elif path == "/api/snapshots/save":
+            self._json(st.snapshot_save(body.get("name")))
+        elif path == "/api/snapshots/apply":
+            self._json(st.snapshot_apply(body.get("id")))
+        elif path == "/api/snapshots/delete":
+            self._json(st.snapshot_delete(body.get("id")))
+        elif path == "/api/crop/apply":
+            self._json(st.crop_apply(body))
+        elif path == "/api/crop/reset":
+            self._json(st.crop_reset())
+        elif path == "/api/retouch/add":
+            self._json(st.retouch_add(body.get("stroke")))
+        elif path == "/api/retouch/clear":
+            self._json(st.retouch_clear(str(body.get("mode") or "last")))
+        elif path == "/api/retouch/toggle":
+            self._json(st.retouch_toggle(bool(body.get("enabled", True))))
+        elif path == "/api/rolls/save":
+            self._json(st.rolls_save_current(body.get("name")))
+        elif path == "/api/rolls/apply":
+            self._json(st.rolls_apply(body.get("id"), str(body.get("scope") or "current"), body.get("ids")))
+        elif path == "/api/rolls/delete":
+            self._json(st.rolls_delete(body.get("id")))
+        elif path == "/api/export/preview":
+            self._json(st.export_preview(fmt=str(body.get("format", "jpg")),
+                                         bits=body.get("bits", 8),
+                                         quality=body.get("quality", 98)))
+        elif path == "/api/export/estimate":
+            self._json(st.export_estimate(fmt=str(body.get("format", "jpg")),
+                                          bits=body.get("bits", 8),
+                                          quality=body.get("quality", 98),
+                                          ids=body.get("ids")))
         elif path == "/api/reset":
             self._json(st.reset_settings())
         elif path == "/api/export":
@@ -2032,6 +2914,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(st.add_paths(paths, select_first=bool(body.get("select_first", True))))
         elif path == "/api/library/switch":
             self._json(st.switch_library_item(str(body.get("id", ""))))
+        elif path == "/api/library/virtual-copy":
+            self._json(st.create_virtual_copy(body.get("id") or None))
         elif path == "/api/library/remove":
             self._json(st.remove_library_item(str(body.get("id", ""))))
         elif path == "/api/library/clear":

@@ -39,6 +39,11 @@
 | `fcr/threef.py` | 3F 容器：`write_3f()`、`ScanFile.open()`、`load_raw()`、`load_preview1()`、`load_preview2()`、`preview_raw()`、`sample_raw_preview()`、`read_raw_rows()`、`info()`；缩略图解析到 `ScanFile.thumbnail`（`_parse_thumbnail`）；gamma-2.0 存储编解码；`SourceInfo`（`0xB4C7`）、IPTC/Photoshop IRB、缩略图 v3（`0xC51A`）；读取端依次尝试 XML → 二进制 → 旧版 `0xB4C0` 设置。v1.3.0 兼容 Photoshop 等重存的单 IFD RGB16 3F（`resaved=True`，缺失私有设置/预览时按默认正片设置打开并给出提示），拒绝相机 `.3fr`；经典 3F 像素 `sample >> 2` 直接进入 gamma-2 工作域，不再二次平方；大文件预览从 IFD0 mmap 跨步抽样，不把整幅 1 GB 级 raw 读入内存；`_sha256_16` 对 >32 MB 文件抽取头/中/尾指纹。 |
 | `fcr/pipeline.py` | 14-bit 显影：LUT 构建（带 LRU 缓存）、`apply_tone`、`apply_color_map`、`apply_lightness`、`mirror_image`、`apply_usm`、`develop`、`pack_output`、`histogram_from_dev`、`stats_from_dev`、`auto_levels`、`downscale_max_side`（支持 16-bit `max_value`）。 |
 | `fcr/density.py` | Cineon 密度域去色罩：`default_density` / `safe_density`（含 `GrayPoint` / `GrayPointXY` / `HasGrayPoint`）、RGB→XYZ D65→线性 Rec.2020 输入矩阵、`raw_to_density`（\(D=-\log_{10}T\)）、`sample_patch`（片基/白场/灰点小片区域中位数；灰点拒绝太暗与高光溢出）、`clear_gray_point`、`auto_align`（0.5%/99.5% 密度百分位）、`recalc_density_from_samples`、`map_density_to_codes`（95–685 或 0–1023 + Blackpoint）、`gray_point_state` / `gray_point_info`（显示线性域亮度守恒三通道增益，Cineon10 等效码值平移）、`render_density`（应用灰点增益后编码 sRGB / Rec.709 / ARRI LogC3 EI800 / Cineon10 + Exposure/Contrast/Saturation/Temperature/Tint）、`pack_density`、`analyze`（3×256 波形、96 点绝对密度曲线、码值/斜率/钳位统计、`gray` 摘要）、同卷 JSON `save_roll` / `load_rolls` / `apply_roll` / `delete_roll`。 |
+| `fcr/geometry.py` | **v4.8.9.1.10**：真实裁剪、拉直与透视几何；`rotate_scale`（约 3 px 安全边距，避免旋转 / 透视双三次核采到黑角）、梯形垂直 / 水平透视、归一化裁剪坐标与输出尺寸计算。 |
+| `fcr/retouch.py` | **v4.8.9.1.10**：灰尘 / 划痕修复；修复画笔环带匹配 + 羽化内容感知补丁（`_apply_one` heal），固定偏移 donor 的仿制图章（clone + valid 掩码），笔划增删 / 清空 / 开关。 |
+| `fcr/effects.py` | **v4.8.9.1.11**：胶片 / 3F 特效与辅助算法 — 8 色段 HSL + 总控（带饱和度门限）、黑白胶片滤镜、Structure / Glow、镜头畸变 / 横向色差、胶片颗粒、暗角、智能除尘（亮 / 暗斑拆分检测 `_detect_dust_sign` + 紧实度 / 圆环约束）、自动裁黑边 `detect_borders`（只在内缩方向裁切）、`apply_finish` 与 `summary`。纯 numpy 自研，无外部依赖。 |
+| `fcr/edits.py` | **v4.8.9.1.11**：非破坏调整栈 `FlexEdit`（裁剪 / 拉直 / 透视 / 修复笔划 / `effects` 特效）与统一 `apply_all`；预览、实时预览、缩略图、批量自动校正、导出统一调用。 |
+| `fcr/rolls.py` | **v4.8.9.1.11**：同卷参数 `out/roll_presets.json` 保存 / 应用 / 删除；应用时继承 `effects`（不继承逐张除尘点），不覆盖目标的 `FlexEdit` 与 `Resolution`。 |
 | `fcr/tiffsource.py` | `TiffDocument`：`TiffFile` 读取未压缩 baseline 16-bit RGB/RGBA TIFF（拒绝 8-bit、压缩、PlanarConfig=2、非 RGB、BigTIFF）；`info()` 返回 `kind="tiff"`、`can_save_3f=false`；默认密度启用、`InputSpace=AdobeRGB`、`OutputSpace=sRGB`；旧 14-bit 管线使用时可右移 2 位。 |
 | `fcr/protocol.py` | Flextight 848 协议模型：`read10_cdb`、`set_window_cdb`（68 B）、`reboot_cdb`、`stop_cdb`、INQUIRY 页、Mainboard 页（`0x19`）编解码、`parse_sense`、SRAM 等。 |
 | `fcr/firmware.py` | 848 固件四件套（`oscode.bin`、`p3main.bit`、`p3ccd.bit`、`osloader.bin`）的识别、版本/修订提取、Xilinx 同步头剥离、`validate_firmware_dir` 与 `build_download_plan_from_dir`（分块计划，不执行下载）。 |
@@ -47,7 +52,7 @@
 | `fcr/win_scsi.py` | Windows 下 `SCSISCAN_CMD`（56 B）/ `SCSISCAN_IOCTL`（`0x00190012`）结构体布局与只读探测试探；非 Windows 或设备不存在时安全返回。 |
 | `fcr/demo.py` | `ensure_demo()`：首次运行或 `force=True` 时由 `assets/demo_scene.jpg` 模拟扫描生成 `examples/demo_848.fff` 及 `.scan.json`。 |
 | `fcr/dialogs.py` | 本机原生对话框：`pick_open_files(multiple=True)`（Win32 `GetOpenFileNameW` + `OFN_ALLOWMULTISELECT` 多选，保留 `pick_open_file` 单文件兼容）、`pick_directory`（Win32 `SHBrowseForFolderW` 选择文件夹）；非 Windows 退回 tkinter。供 `/api/pick-file`、`/api/pick-files`、`/api/pick-folder` 调用。**v1.4.2**：`_find_owner_window()` 查找可见 `Chrome_WidgetWin_1`（标题含 `FlexColor Reborn`，优先前台）作为 `hwndOwner`（回退 `GetForegroundWindow()`）；`_DialogActivation` 初始化 COM 并启动看门线程 `_watch_and_raise_dialog`：对调用线程的可见顶层对话框临时置顶 + `SetForegroundWindow` / `SwitchToThisWindow` 激活，0.45 s 后降为 `HWND_NOTOPMOST`；将扩展样式改为 `WS_EX_TOOLWINDOW` 并移除 `WS_EX_APPWINDOW`，避免落到主窗口下方与重复任务栏图标。 |
-| `fcr/server.py` | `AppState`、`Handler`、`create_server()`、`serve()`；`/api/*` 路由、静态资源服务（带路径穿越防护）；图库（`add_paths`/`library_switch`/`library_remove`/`library_clear`/`library_move`/缩略图/JSON 持久化）、批量自动校正 `batch_auto`、批量导出 `batch_export` 与无锁进度 `batch_progress`；`open_path` 交互阶段只取轻量预览（IFD2 或 IFD0 抽样），全分辨率 raw 推迟到导出/另存 3F 时经 `ensure_raw_full()` 懒加载；`_resolve_input(raw, allow_dir=...)` 只对导入/文件夹接口放行目录；`export_image` 默认 JPEG Q98 并按质量选 4:4:4/4:2:2/4:2:0；流式 `/api/upload` 落盘 `out/imports`。 |
+| `fcr/server.py` | `AppState`、`Handler`、`create_server()`、`serve()`；`/api/*` 路由、静态资源服务（带路径穿越防护）；**v4.8.9.1.11** 新增 `/api/fx/update`、`/api/fx/reset`、`/api/crop/auto`、`/api/dust/detect`、`/api/dust/clear` 与 `develop` label；**v4.8.9.1.10** 新增历史撤销 / 重做 / 跳转、命名快照、裁剪 / 透视、修复笔划、同卷参数、Export As 预览与预计大小、虚拟副本与图库节流持久化；图库（`add_paths`/`library_switch`/`library_remove`/`library_clear`/`library_move`/缩略图/JSON 持久化）、批量自动校正 `batch_auto`、批量导出 `batch_export` 与无锁进度 `batch_progress`；`open_path` 交互阶段只取轻量预览（IFD2 或 IFD0 抽样），全分辨率 raw 推迟到导出/另存 3F 时经 `ensure_raw_full()` 懒加载；`_resolve_input(raw, allow_dir=...)` 只对导入/文件夹接口放行目录；`export_image` 默认 JPEG Q98 并按质量选 4:4:4/4:2:2/4:2:0；流式 `/api/upload` 落盘 `out/imports`。 |
 | `fcr/cli.py` | 子命令 `serve` / `info` / `develop` / `make3f` / `scan` / `firmware` / `holders` / `presets` / `doctor`。 |
 | `fcr/web/*` | 工作台单页：`index.html` 结构、`app.css` 视觉、`app.js` 全部交互与渲染逻辑。 |
 
@@ -179,6 +184,14 @@ v1.3.0 按公开逆向资料（`flexdrum` 的 `docs/re/image-pipeline.md`、`3f-
 | POST | `/api/firmware/scan` | `{dir?}` 重新定位并校验固件目录 |
 | POST | `/api/hardware/probe` | 只读实机探测（Windows SCSI 枚举 / INQUIRY；失败安全返回） |
 
+| POST | `/api/history/undo` / `redo` / `jump` | `{index?}` 每张最多 30 步历史撤销 / 重做 / 跳转 |
+| POST | `/api/snapshots/save` / `apply` / `delete` | `{name}` / `{id}` 每张最多 30 个命名快照 |
+| POST | `/api/crop/apply` / `reset` | 拉直 / 透视 / 归一化裁剪坐标，实时返回输出尺寸 |
+| POST | `/api/retouch/add` / `clear` / `toggle` | 添加修复 / 仿制笔划、清空全部、开关修复层 |
+| POST | `/api/rolls/save` / `apply` / `delete` | 同卷参数保存 / 应用 / 删除（不覆盖目标 `FlexEdit` 与分辨率） |
+| POST | `/api/export/preview` / `estimate` | 成片导出预览与单张 / 批量预计文件大小 |
+| POST | `/api/library/virtual-copy` | 创建虚拟副本 `<root_id>~vcN` |
+
 错误统一为 `{"error": "中文说明"}`，状态码 400（参数/格式）、404、409（尚未打开文件、空图库 / 无照片）、413、500。
 
 ## 6. Flextight 848 模拟扫描流程
@@ -267,13 +280,13 @@ v1.3.0 按公开逆向资料（`flexdrum` 的 `docs/re/image-pipeline.md`、`3f-
 - 原进程把自身复制到 `%TEMP%\FlexColorReborn_uninstall_<guid>.exe`，以 `/CLEANUP "<安装目录>"`（可选 `/PURGE`）启动后退出；临时副本等待 700 ms，关闭运行中的 `FlexColorReborn` 及本程序专用浏览器窗口，删除快捷方式与注册表，按需删除数据根，随后重试删除安装目录（最多 40 次 × 400 ms）并延迟删除自身。
 - 失败详情追加到 `%TEMP%\FlexColorReborn_uninstall.log`（若无法完全删除目录）。
 
-### 9.4 macOS 打包（`tools/build_macos.py`，macOS 4.8.13.6）
+### 9.4 macOS 打包（`tools/build_macos.py`，macOS 4.8.13.9）
 
 - 只能在 macOS 上运行（PyInstaller 不支持交叉编译）。`.github/workflows/build-macos.yml` 在 `macos-latest`（arm64）与 `macos-15-intel`（x64）上分别执行。
 - 兼容 macOS 11.0：工作流在安装依赖前通过 `pip download --platform` 强制取回最低部署目标的 NumPy 2.5.5 wheel（arm64：`macosx_11_0_arm64`；x64：`macosx_10_13_x86_64`），再 `pip install --force-reinstall --no-deps` 安装，避免较新 runner 自动选择要求 macOS 14.0 的 `macosx_14_0_*` wheel；`tools/build_macos.py` 的 `verify_bundle_min_macos()` 用 `otool -l` 遍历 `.app` 内全部 Mach-O，解析 `LC_BUILD_VERSION.minos` / `LC_VERSION_MIN_MACOSX.version`，任何高于 `MIN_MACOS=11.0` 的二进制都会中止构建，`tools/macos_smoke.py` 另校验 `Info.plist` 的 `LSMinimumSystemVersion=11.0`。
 - 校验和生成：`tools/build_macos.py` 写每架构 `SHA256SUMS_macOS_<arch>.txt` 时显式 `newline="\n"`；合并 `SHA256SUMS.txt` 使用 `tools/make_checksums.py`（UTF-8 + LF 字节写入，Windows 上也不会产生 CRLF）。
 - `tools/make_icon.py` 在 macOS 调用 `iconutil -c icns` 生成 `assets/flexcolor_reborn.icns`；PyInstaller 以 `--windowed --name "FlexColor Reborn" --icon assets/flexcolor_reborn.icns` 生成 `.app`，`--add-data` 使用 `:` 分隔，`fcr/web` 映射到 `fcr/web`，示例映射到 `seed/assets` 与 `seed/examples`；`fcr/desktop.py` 的 `_resource_dirs()` 会依次检查 `_MEIPASS`、`Contents/MacOS`、`Contents/Resources`、`Contents/Frameworks`。
-- 构建脚本修改 `Contents/Info.plist`：`CFBundleIdentifier=io.github.zhoumengyang17.flexcolor-reborn`、`CFBundleName/CFBundleDisplayName=FlexColor Reborn`、`CFBundleShortVersionString=4.8.13.6`、`CFBundleVersion=4.8.13.6`、`CFBundleIconFile=flexcolor_reborn.icns`、`LSMinimumSystemVersion=11.0`、`LSApplicationCategoryType=public.app-category.graphics-design`、`NSHighResolutionCapable=True`、`NSRequiresAquaSystemAppearance=False`，并复制 README / LICENSE / CHANGELOG / THIRD-PARTY-NOTICES / docs 到 `Contents/Resources`。
+- 构建脚本修改 `Contents/Info.plist`：`CFBundleIdentifier=io.github.zhoumengyang17.flexcolor-reborn`、`CFBundleName/CFBundleDisplayName=FlexColor Reborn`、`CFBundleShortVersionString=4.8.13.9`、`CFBundleVersion=4.8.13.9`、`CFBundleIconFile=flexcolor_reborn.icns`、`LSMinimumSystemVersion=11.0`、`LSApplicationCategoryType=public.app-category.graphics-design`、`NSHighResolutionCapable=True`、`NSRequiresAquaSystemAppearance=False`，并复制 README / LICENSE / CHANGELOG / THIRD-PARTY-NOTICES / docs 到 `Contents/Resources`。
 - 无 Apple Developer ID：`xattr -cr` 后 `codesign --force --deep --sign -` ad-hoc 签名，`codesign --verify --deep --strict` 校验；因此首次打开需右键 →「打开」或 `xattr -dr com.apple.quarantine "/Applications/FlexColor Reborn.app"`。
-- 产物：`dist/FlexColor Reborn.app`；`ditto -c -k --sequesterRsrc --keepParent` 打包 `FlexColor_Reborn_v4.8.13.6_macOS_<arch>.zip`（保留符号链接/权限）；`hdiutil create -format UDZO` 生成含 `Applications` 软链接的 `FlexColor_Reborn_v4.8.13.6_macOS_<arch>.dmg`；`SHA256SUMS_macOS_<arch>.txt` 记录两者 SHA-256。
-- `tools/macos_smoke.py` 在 runner 上直接执行 `.app/Contents/MacOS/FlexColor Reborn --no-browser`，用临时 `FCR_DESKTOP_HOME` 验证示例释放、`/`、`/static/app.js`、`/api/state`（版本 4.8.13.6、`system_dark` 为布尔值）与 `/api/system-theme`。
+- 产物：`dist/FlexColor Reborn.app`；`ditto -c -k --sequesterRsrc --keepParent` 打包 `FlexColor_Reborn_v4.8.13.9_macOS_<arch>.zip`（保留符号链接/权限）；`hdiutil create -format UDZO` 生成含 `Applications` 软链接的 `FlexColor_Reborn_v4.8.13.9_macOS_<arch>.dmg`；`SHA256SUMS_macOS_<arch>.txt` 记录两者 SHA-256。
+- `tools/macos_smoke.py` 在 runner 上直接执行 `.app/Contents/MacOS/FlexColor Reborn --no-browser`，用临时 `FCR_DESKTOP_HOME` 验证示例释放、`/`、`/static/app.js`、`/api/state`（版本 4.8.13.9、`system_dark` 为布尔值）与 `/api/system-theme`。

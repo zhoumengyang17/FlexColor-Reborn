@@ -486,7 +486,7 @@
 
         <div class="section-label">查看</div>
         <div class="view-box">
-          <div class="seg tiny" id="zoom-seg" title="预览缩放">
+          <div class="seg tiny" id="zoom-seg" title="预览缩放：适应窗口时拖动框选放大 · 放大后直接拖动平移 · Shift+拖动框选放大 · 滚轮缩放 · 空格/中键拖动平移 · 双击切换适应/100%">
             <button type="button" data-zoom="fit" class="active"><svg class="ico" width="13" height="13"><use href="#i-fit"/></svg>适应</button>
             <button type="button" data-zoom="actual"><svg class="ico" width="13" height="13"><use href="#i-actual"/></svg>100%</button>
           </div>
@@ -498,6 +498,11 @@
             <button type="button" class="tool-btn" id="btn-zoom-in" title="放大">
               <svg class="ico" width="16" height="16"><use href="#i-zoom-in"/></svg>
             </button>
+          </div>
+          <div class="zoom-slider-row" title="拖动滑块平滑放大 / 缩小预览（5% – 600%）">
+            <span>−</span>
+            <input type="range" id="zoom-slider" min="5" max="600" step="1" value="100" aria-label="预览缩放">
+            <span>+</span>
           </div>
           <button type="button" class="btn wide requires-file" id="btn-before" title="查看未调整的原片（点击切换；按住 \ 键临时查看）">
             <svg class="ico" width="15" height="15"><use href="#i-eye"/></svg><span>查看原片</span>
@@ -535,6 +540,9 @@
                 </div>
               </div>
               <div class="gray-point-marker" id="gray-marker" hidden title="灰点取样位置（中性灰参考）"></div>
+              <div class="target-marker" id="target-marker" hidden title="目标调整取样点"></div>
+              <div class="zoom-marquee" id="zoom-marquee" hidden aria-hidden="true"><span class="zoom-marquee-label" id="zoom-marquee-label"></span></div>
+              <canvas class="edit-overlay" id="edit-overlay" aria-hidden="true"></canvas>
             </div>
           </div>
         </div>
@@ -614,7 +622,7 @@
     <!-- 右侧工具窗（对应原版直方图 / Gradations / Color Correction 等工具窗口） -->
     <aside class="right-panel" id="right-panel">
       <div class="tool-tabs-wrap">
-        <nav class="tabs" role="tablist" aria-label="校正工具窗">
+        <nav class="tabs tabs-rich" role="tablist" aria-label="校正工具窗">
           <button type="button" class="tab active" data-tab="tone" role="tab" title="直方图与阶调">
             <svg class="ico" width="15" height="15"><use href="#i-hist"/></svg><span>直方图</span>
           </button>
@@ -624,11 +632,26 @@
           <button type="button" class="tab" data-tab="color" role="tab" title="色彩校正">
             <svg class="ico" width="15" height="15"><use href="#i-color"/></svg><span>色彩</span>
           </button>
+          <button type="button" class="tab" data-tab="hsl" role="tab" title="HSL 颜色混合器与黑白胶片">
+            <svg class="ico" width="15" height="15"><use href="#i-color"/></svg><span>HSL</span>
+          </button>
           <button type="button" class="tab" data-tab="density" role="tab" title="去色罩 / Cineon 密度域">
             <svg class="ico" width="15" height="15"><use href="#i-density"/></svg><span>去色罩</span>
           </button>
           <button type="button" class="tab" data-tab="detail" role="tab" title="细节 / 纹理">
             <svg class="ico" width="15" height="15"><use href="#i-detail"/></svg><span>细节</span>
+          </button>
+          <button type="button" class="tab" data-tab="fx" role="tab" title="镜头校正 / 胶片颗粒 / 暗角 / 智能除尘">
+            <svg class="ico" width="15" height="15"><use href="#i-detail"/></svg><span>特效</span>
+          </button>
+          <button type="button" class="tab" data-tab="repair" role="tab" title="灰尘 / 划痕修复">
+            <svg class="ico" width="15" height="15"><use href="#i-detail"/></svg><span>修复</span>
+          </button>
+          <button type="button" class="tab" data-tab="history" role="tab" title="历史记录 / 命名快照 / 同卷参数">
+            <svg class="ico" width="15" height="15"><use href="#i-hist"/></svg><span>史册</span>
+          </button>
+          <button type="button" class="tab" data-tab="crop" role="tab" title="裁剪 / 拉直 / 透视">
+            <svg class="ico" width="15" height="15"><use href="#i-grid"/></svg><span>裁剪</span>
           </button>
           <button type="button" class="tab" data-tab="output" role="tab" title="输出与文件信息">
             <svg class="ico" width="15" height="15"><use href="#i-output"/></svg><span>输出</span>
@@ -736,6 +759,7 @@
             </div>
             <div class="curve-foot">
               <span id="curve-points-info">2 点</span>
+              <button type="button" class="btn small" id="btn-curve-target" title="目标调整：在画面上按住上下拖动，直接调整当前通道对应亮度的曲线">目标调整</button>
               <button type="button" class="btn small" id="btn-curve-reset">重置本通道</button>
             </div>
             <p class="hint">拖动圆点调整；空白处点击新增（≤ 10 点）；双击圆点删除。少于 3 点或全部落在对角线上为分段线性，否则为整条 n−1 次 Bezier（与后端 CPointCurve 一致）。</p>
@@ -816,6 +840,80 @@
             </div>
             <div class="btn-row"><button type="button" class="btn small" id="btn-neutral-reset">重置白平衡</button></div>
             <p class="hint">±100 ↔ 中性点 8192 ± 2048；对整体画面做平移式灰平衡（NeutralPoint 为本项目自定义的设置扩展键，FlexColor 原版忽略它）。</p>
+          </fieldset>
+        </section>
+
+        <!-- ===== HSL 颜色混合器 / 黑白胶片 ===== -->
+        <section class="panel-tab" data-panel="hsl">
+          <fieldset class="grp">
+            <legend>HSL 颜色混合器 <small>Color Efex 风格</small></legend>
+            <div class="hsl-master">
+              <div class="param">
+                <div class="param-head"><label for="fx-hsl-mh">主色相 <small>Master Hue</small></label><span class="val" data-fx-val="hsl.master.h">0</span></div>
+                <input type="range" id="fx-hsl-mh" class="requires-file" data-fx-bind="hsl.master.h" min="-100" max="100" step="1" value="0">
+              </div>
+              <div class="param">
+                <div class="param-head"><label for="fx-hsl-ms">主饱和 <small>Master Saturation</small></label><span class="val" data-fx-val="hsl.master.s">0</span></div>
+                <input type="range" id="fx-hsl-ms" class="requires-file" data-fx-bind="hsl.master.s" min="-100" max="100" step="1" value="0">
+              </div>
+              <div class="param">
+                <div class="param-head"><label for="fx-hsl-ml">主明度 <small>Master Luminance</small></label><span class="val" data-fx-val="hsl.master.l">0</span></div>
+                <input type="range" id="fx-hsl-ml" class="requires-file" data-fx-bind="hsl.master.l" min="-100" max="100" step="1" value="0">
+              </div>
+            </div>
+            <div class="hsl-bands" id="hsl-bands" role="group" aria-label="HSL 色段">
+              <button type="button" class="hsl-band active" data-hsl-band="red" style="--bc:#d63a32"><i></i>红</button>
+              <button type="button" class="hsl-band" data-hsl-band="orange" style="--bc:#e58a2f"><i></i>橙</button>
+              <button type="button" class="hsl-band" data-hsl-band="yellow" style="--bc:#d9c531"><i></i>黄</button>
+              <button type="button" class="hsl-band" data-hsl-band="green" style="--bc:#4c9f45"><i></i>绿</button>
+              <button type="button" class="hsl-band" data-hsl-band="aqua" style="--bc:#3aa7a7"><i></i>青</button>
+              <button type="button" class="hsl-band" data-hsl-band="blue" style="--bc:#3e6fc4"><i></i>蓝</button>
+              <button type="button" class="hsl-band" data-hsl-band="purple" style="--bc:#8452b8"><i></i>紫</button>
+              <button type="button" class="hsl-band" data-hsl-band="magenta" style="--bc:#c54b8e"><i></i>洋红</button>
+            </div>
+            <div class="hsl-band-title">当前色段：<b id="hsl-band-name">红</b> <span id="hsl-sample-chip" class="hsl-sample-chip" hidden></span></div>
+            <div class="param">
+              <div class="param-head"><label for="fx-hsl-bh">色相 <small>Hue</small></label><span class="val" data-fx-val="hsl.band.h">0</span></div>
+              <input type="range" id="fx-hsl-bh" class="requires-file" data-fx-bind="hsl.band.h" min="-100" max="100" step="1" value="0">
+            </div>
+            <div class="param">
+              <div class="param-head"><label for="fx-hsl-bs">饱和度 <small>Saturation</small></label><span class="val" data-fx-val="hsl.band.s">0</span></div>
+              <input type="range" id="fx-hsl-bs" class="requires-file" data-fx-bind="hsl.band.s" min="-100" max="100" step="1" value="0">
+            </div>
+            <div class="param">
+              <div class="param-head"><label for="fx-hsl-bl">明度 <small>Luminance</small></label><span class="val" data-fx-val="hsl.band.l">0</span></div>
+              <input type="range" id="fx-hsl-bl" class="requires-file" data-fx-bind="hsl.band.l" min="-100" max="100" step="1" value="0">
+            </div>
+            <div class="dual-actions">
+              <button type="button" class="btn small requires-file" id="btn-hsl-target" title="目标调整：在画面上某个颜色上点按并左右拖动，直接调整该色段">目标调整</button>
+              <button type="button" class="btn small" id="btn-hsl-reset">重置 HSL</button>
+            </div>
+            <div class="seg tiny" id="hsl-target-metric">
+              <button type="button" data-hsl-metric="h">色相</button>
+              <button type="button" data-hsl-metric="s" class="active">饱和</button>
+              <button type="button" data-hsl-metric="l">明度</button>
+            </div>
+            <p class="hint">点击“目标调整”后在画面上按住某个颜色拖动：左右拖动按当前指标（色相 / 饱和 / 明度）调整采样到的色段；也可先点下方色段按钮再手动调滑块。Esc 退出目标调整。</p>
+          </fieldset>
+
+          <fieldset class="grp">
+            <legend>黑白胶片渲染 <small>Silver Efex 风格</small></legend>
+            <div class="check-row">
+              <label class="chk"><input type="checkbox" class="requires-file" data-fx-toggle="mono.enabled"><span>转换为黑白（胶片滤镜）</span></label>
+            </div>
+            <div class="seg tiny" id="mono-filter-seg">
+              <button type="button" data-mono-filter="none" class="active">无</button>
+              <button type="button" data-mono-filter="red">红</button>
+              <button type="button" data-mono-filter="orange">橙</button>
+              <button type="button" data-mono-filter="yellow">黄</button>
+              <button type="button" data-mono-filter="green">绿</button>
+              <button type="button" data-mono-filter="blue">蓝</button>
+            </div>
+            <div class="param">
+              <div class="param-head"><label for="fx-mono-contrast">黑白对比 <small>Contrast</small></label><span class="val" data-fx-val="mono.contrast">0</span></div>
+              <input type="range" id="fx-mono-contrast" class="requires-file" data-fx-bind="mono.contrast" min="-100" max="100" step="1" value="0">
+            </div>
+            <p class="hint">类似 Nik Silver Efex 的彩色滤镜黑白：红 / 橙滤镜压暗天空、提亮肤色，绿滤镜提亮植被，蓝滤镜强化雾气与天空层次。胶片颗粒会按单色亮度方式叠加。</p>
           </fieldset>
         </section>
 
@@ -1047,6 +1145,207 @@
           </div>
         </section>
 
+        <!-- ===== 镜头 / 胶片特效 / 智能除尘 ===== -->
+        <section class="panel-tab" data-panel="fx">
+          <fieldset class="grp">
+            <legend>镜头校正 <small>Perspective 风格</small></legend>
+            <div class="param">
+              <div class="param-head"><label for="fx-lens-dist">镜头畸变 <small>正值校桶形 / 负值校枕形</small></label><span class="val" data-fx-val="lens.distortion">0</span></div>
+              <input type="range" id="fx-lens-dist" class="requires-file" data-fx-bind="lens.distortion" min="-100" max="100" step="1" value="0">
+            </div>
+            <div class="param">
+              <div class="param-head"><label for="fx-lens-ca">横向色差 <small>红 / 蓝径向微移</small></label><span class="val" data-fx-val="lens.ca">0</span></div>
+              <input type="range" id="fx-lens-ca" class="requires-file" data-fx-bind="lens.ca" min="-100" max="100" step="1" value="0">
+            </div>
+            <p class="hint">镜头畸变按归一化半径做径向重采样并自动缩放避免黑角；色差分别缩放 R / B 通道，适合扫描镜头或翻拍镜头引入的边缘紫边 / 红蓝错位。配合“裁剪 → 自动裁黑边”可一次校正扫描边界。</p>
+          </fieldset>
+
+          <fieldset class="grp">
+            <legend>结构与辉光 <small>Color Efex 风格</small></legend>
+            <div class="param">
+              <div class="param-head"><label for="fx-structure">结构 / 微对比 <small>Structure</small></label><span class="val" data-fx-val="finish.structure">0</span></div>
+              <input type="range" id="fx-structure" class="requires-file" data-fx-bind="finish.structure" min="-100" max="100" step="1" value="0">
+            </div>
+            <div class="param">
+              <div class="param-head"><label for="fx-glow">柔焦辉光 <small>Glamour Glow</small></label><span class="val" data-fx-val="finish.glow">0</span></div>
+              <input type="range" id="fx-glow" class="requires-file" data-fx-bind="finish.glow" min="0" max="100" step="1" value="0">
+            </div>
+            <p class="hint">“结构”是中等半径的局部对比增强（负值柔化），适合强化云层、纹理和胶片扫描的微反差；“柔焦辉光”用滤色混合柔化高光，模拟柔光镜 / 黑柔滤镜，不会像普通高斯模糊那样把整张图糊掉。</p>
+          </fieldset>
+
+          <fieldset class="grp">
+            <legend>胶片颗粒 <small>Analog Efex 风格</small></legend>
+            <div class="check-row">
+              <label class="chk"><input type="checkbox" class="requires-file" data-fx-toggle="grain.enabled"><span>启用胶片颗粒</span></label>
+            </div>
+            <div class="param">
+              <div class="param-head"><label for="fx-grain-amount">颗粒强度 <small>Amount</small></label><span class="val" data-fx-val="grain.amount">0</span></div>
+              <input type="range" id="fx-grain-amount" class="requires-file" data-fx-bind="grain.amount" min="0" max="100" step="1" value="0">
+            </div>
+            <div class="param">
+              <div class="param-head"><label for="fx-grain-size">颗粒粗细 <small>Size</small></label><span class="val" data-fx-val="grain.size">45</span></div>
+              <input type="range" id="fx-grain-size" class="requires-file" data-fx-bind="grain.size" min="0" max="100" step="1" value="45">
+            </div>
+            <div class="param">
+              <div class="param-head"><label for="fx-grain-rough">颗粒粗糙度 <small>Roughness</small></label><span class="val" data-fx-val="grain.roughness">45</span></div>
+              <input type="range" id="fx-grain-rough" class="requires-file" data-fx-bind="grain.roughness" min="0" max="100" step="1" value="45">
+            </div>
+            <p class="hint">颗粒强弱随中间调增强、暗部与高光自然减弱，并按图像长边归一化，保证预览与全分辨率导出观感一致；固定随机种子保证每次渲染结果稳定。</p>
+          </fieldset>
+
+          <fieldset class="grp">
+            <legend>暗角 <small>Analog Efex 风格</small></legend>
+            <div class="check-row">
+              <label class="chk"><input type="checkbox" class="requires-file" data-fx-toggle="vignette.enabled"><span>启用镜头暗角</span></label>
+            </div>
+            <div class="param">
+              <div class="param-head"><label for="fx-vignette-amount">暗角强度 <small>负值提亮边缘</small></label><span class="val" data-fx-val="vignette.amount">0</span></div>
+              <input type="range" id="fx-vignette-amount" class="requires-file" data-fx-bind="vignette.amount" min="-100" max="100" step="1" value="0">
+            </div>
+            <div class="param">
+              <div class="param-head"><label for="fx-vignette-mid">起始位置 <small>Midpoint</small></label><span class="val" data-fx-val="vignette.midpoint">50</span></div>
+              <input type="range" id="fx-vignette-mid" class="requires-file" data-fx-bind="vignette.midpoint" min="0" max="100" step="1" value="50">
+            </div>
+            <div class="param">
+              <div class="param-head"><label for="fx-vignette-feather">羽化 <small>Feather</small></label><span class="val" data-fx-val="vignette.feather">60</span></div>
+              <input type="range" id="fx-vignette-feather" class="requires-file" data-fx-bind="vignette.feather" min="0" max="100" step="1" value="60">
+            </div>
+          </fieldset>
+
+          <fieldset class="grp">
+            <legend>智能除尘 <small>Dfine 风格 · 本地检测</small></legend>
+            <div class="seg tiny" id="dust-mode-seg">
+              <button type="button" data-dust-mode="both" class="active">亮暗斑</button>
+              <button type="button" data-dust-mode="bright">亮斑</button>
+              <button type="button" data-dust-mode="dark">暗斑</button>
+            </div>
+            <div class="param">
+              <div class="param-head"><label for="fx-dust-sens">检测灵敏度 <small>越高越容易检出微小斑点</small></label><span class="val" id="fx-dust-sens-val">50</span></div>
+              <input type="range" id="fx-dust-sens" class="requires-file" min="1" max="100" step="1" value="50">
+            </div>
+            <div class="dual-actions">
+              <button type="button" class="btn small accent requires-file" id="btn-dust-detect">检测并修复</button>
+              <button type="button" class="btn small" id="btn-dust-clear">清除除尘</button>
+            </div>
+            <div class="fact"><span>已检测并修复</span><b id="dust-count">0 处</b></div>
+            <p class="hint">本地启发式检测：在去颗粒预览上用局部背景差分找细小亮斑 / 暗斑，记录归一化坐标与半径后用径向环带均值修补；参数记入非破坏调整栈，可撤销 / 重做 / 快照。检测结果按当前画幅坐标保存，裁剪或镜头校正后建议重新检测。</p>
+          </fieldset>
+
+          <div class="btn-row">
+            <button type="button" class="btn small wide" id="btn-fx-reset">重置全部特效</button>
+          </div>
+          <div class="note-card">
+            <b>参考与边界</b>
+            <p>本面板借鉴了 DxO Nik Collection 6（Analog Efex 的颗粒 / 暗角、Color Efex 的 HSL / Structure / Glow、Silver Efex 的滤镜黑白、Dfine 的除尘、Perspective 的镜头校正）的公开功能分类，以及 GitHub 上 darktable / RawTherapee / ART / mini-film 的公开算法思路；全部为本项目用 NumPy + Pillow 独立实现，不依赖也不包含任何 DxO 代码或模型。</p>
+          </div>
+        </section>
+
+        <!-- ===== 灰尘 / 划痕修复 ===== -->
+        <section class="panel-tab" data-panel="repair">
+          <fieldset class="grp">
+            <legend>手动修复 <small>Heal / Clone</small></legend>
+            <p class="hint">修复画笔：点按灰尘点，或沿划痕拖动。仿制图章：先按住 Alt 点击（或直接点击）设定取样点，再在瑕疵上拖动。</p>
+            <div class="seg" id="repair-mode-seg">
+              <button type="button" data-repair-mode="heal" class="active">修复画笔</button>
+              <button type="button" data-repair-mode="clone">仿制图章</button>
+            </div>
+            <div class="param">
+              <div class="param-head"><label for="repair-radius">笔刷大小</label><span class="val" id="repair-radius-val">1.0%</span></div>
+              <input type="range" id="repair-radius" min="0.002" max="0.04" step="0.001" value="0.010">
+            </div>
+            <div class="repair-status" id="repair-status">未启用修复工具</div>
+            <div class="check-row">
+              <label class="chk"><input type="checkbox" id="repair-enabled" checked><span>启用修复笔迹</span></label>
+            </div>
+            <div class="fact"><span>已记录笔迹</span><b id="repair-count">0 笔</b></div>
+            <div class="dual-actions">
+              <button type="button" class="btn small" id="repair-undo-stroke">移除最后一笔</button>
+              <button type="button" class="btn small" id="repair-clear">清空修复</button>
+            </div>
+            <p class="hint">按 Esc 退出修复工具；修复笔迹按张保存在设置中，不写回源 3F，预览与导出完全一致。</p>
+          </fieldset>
+          <div class="note-card">
+            <b>本地修复原理</b>
+            <p>修复画笔在笔画周围自动寻找颜色与纹理最接近的邻近区域，对齐环带色差后按羽化蒙版混合；仿制图章按用户取样点的固定偏移复制像素。算法只依赖 NumPy / Pillow，无需联网或下载模型。</p>
+          </div>
+        </section>
+
+        <!-- ===== 史册：历史 / 命名快照 / 同卷参数 / 调整栈 ===== -->
+        <section class="panel-tab" data-panel="history">
+          <fieldset class="grp">
+            <legend>历史记录 <small>Undo / Redo</small></legend>
+            <div class="dual-actions">
+              <button type="button" class="btn small" id="history-undo">撤销</button>
+              <button type="button" class="btn small" id="history-redo">重做</button>
+              <span class="history-pos" id="history-pos">—</span>
+            </div>
+            <div class="history-list" id="history-list"></div>
+            <p class="hint">点击任意历史步骤可直接回到当时状态；Ctrl+Z 撤销，Ctrl+Shift+Z / Ctrl+Y 重做。</p>
+          </fieldset>
+
+          <fieldset class="grp">
+            <legend>命名快照 <small>Snapshots</small></legend>
+            <div class="input-row">
+              <input class="text-input" id="snapshot-name" placeholder="例如：基础去色罩完成" maxlength="60" autocomplete="off">
+              <button type="button" class="btn ghost" id="snapshot-save">保存快照</button>
+            </div>
+            <div class="snapshot-list" id="snapshot-list"></div>
+            <p class="hint">快照记录当前全部非破坏参数（含去色罩、裁剪与修复笔迹），可随时载入或删除；每张最多 30 个。</p>
+          </fieldset>
+
+          <fieldset class="grp">
+            <legend>同卷参数继承 <small>Roll Presets</small></legend>
+            <div class="input-row">
+              <input class="text-input" id="roll-name" placeholder="例如：Portra 400 第 3 卷" maxlength="60" autocomplete="off">
+              <button type="button" class="btn ghost" id="roll-save">存为同卷</button>
+            </div>
+            <div class="snapshot-list" id="roll-list"></div>
+            <p class="hint">保存当前整张调整（不含裁剪与修复）；「应用到同目录」会把参数继承给同一文件夹内的所有照片，裁剪与修复仍按张独立。</p>
+          </fieldset>
+
+          <fieldset class="grp">
+            <legend>非破坏调整栈</legend>
+            <div class="facts compact" id="stack-facts">
+              <div class="fact"><span>当前照片</span><b id="stack-photo">—</b></div>
+              <div class="fact"><span>基础显影</span><b>14-bit 管线</b></div>
+              <div class="fact"><span>去色罩</span><b id="stack-density">—</b></div>
+              <div class="fact"><span>裁剪 / 拉直 / 透视</span><b id="stack-geometry">—</b></div>
+              <div class="fact"><span>修复笔迹</span><b id="stack-heal">—</b></div>
+              <div class="fact"><span>输出</span><b id="stack-output">—</b></div>
+            </div>
+            <p class="hint">所有调整只作用于设置与工作副本，原始 3F 像素始终保留；只有显式另存 3F 才会写出新工程文件。</p>
+          </fieldset>
+        </section>
+
+        <!-- ===== 裁剪 / 拉直 / 透视 ===== -->
+        <section class="panel-tab" data-panel="crop">
+          <fieldset class="grp">
+            <legend>裁剪与拉直 <small>Crop &amp; Straighten</small></legend>
+            <p class="hint">启用裁剪框后，在画面上拖动边角手柄向内裁剪；可按 Esc 退出裁剪工具。「重置」恢复全画幅与零角度。</p>
+            <div class="dual-actions">
+              <button type="button" class="btn small accent" id="crop-auto" title="自动检测黑边 / 白边并裁去，保留当前拉直与透视">自动裁黑边</button>
+              <button type="button" class="btn small accent" id="crop-tool-toggle">启用裁剪框</button>
+              <button type="button" class="btn small" id="crop-reset">重置</button>
+            </div>
+            <div class="param">
+              <div class="param-head"><label for="crop-angle">拉直角度</label><span class="val" id="crop-angle-val">0.0°</span></div>
+              <input type="range" id="crop-angle" min="-45" max="45" step="0.1" value="0">
+            </div>
+            <div class="param">
+              <div class="param-head"><label for="crop-pv">垂直透视</label><span class="val" id="crop-pv-val">0</span></div>
+              <input type="range" id="crop-pv" min="-100" max="100" step="1" value="0">
+            </div>
+            <div class="param">
+              <div class="param-head"><label for="crop-ph">水平透视</label><span class="val" id="crop-ph-val">0</span></div>
+              <input type="range" id="crop-ph" min="-100" max="100" step="1" value="0">
+            </div>
+            <div class="fact"><span>输出尺寸</span><b id="crop-effective-size">—</b></div>
+            <div class="fact"><span>画幅比例</span><b id="crop-effective-ratio">—</b></div>
+            <div class="fact"><span>裁剪范围</span><b id="crop-effective-box">—</b></div>
+            <p class="hint">拉直采用顺时针为正的旋转，并自动居中缩放避免黑角；透视把梯形源区域拉回矩形。裁剪以当前画面归一化坐标记录。</p>
+          </fieldset>
+        </section>
+
         <!-- ===== 输出 ===== -->
         <section class="panel-tab" data-panel="output">
           <fieldset class="grp">
@@ -1092,6 +1391,14 @@
               <button type="button" class="btn ghost" id="out-browse-btn" title="选择输出文件夹">选择文件夹…</button>
             </div>
             <p class="hint">可直接填写文件夹或完整文件路径；留空写入项目 <code>out/</code>；目标已存在会自动追加 _2、_3…，不会覆盖已有文件。</p>
+            <div class="export-preview-box" id="export-preview-box">
+              <div class="export-preview-thumb"><img id="export-preview-img" alt="导出预览"></div>
+              <div class="export-preview-info">
+                <div class="ep-size" id="export-preview-size">预计大小：—</div>
+                <div class="ep-dims" id="export-preview-dims">—</div>
+                <div class="ep-note" id="export-preview-note">Export As 预览</div>
+              </div>
+            </div>
             <button type="button" class="btn wide accent" id="btn-export-panel">
               <svg class="ico" width="16" height="16"><use href="#i-export-modern"/></svg><span id="btn-export-panel-label">导出当前照片（JPEG · Q98 · 4:4:4）</span>
             </button>
@@ -1220,6 +1527,15 @@
       <div class="param hidden" id="batch-row-jpg-quality">
         <div class="param-head"><label for="batch-quality">JPEG 质量</label><span class="val" id="batch-quality-val">98</span></div>
         <input type="range" id="batch-quality" min="1" max="100" step="1" value="98">
+      </div>
+      <div class="field-label spaced">Export As 预览</div>
+      <div class="export-preview-box batch-preview" id="batch-preview-box">
+        <div class="export-preview-thumb"><img id="batch-preview-img" alt="批量导出预览"></div>
+        <div class="export-preview-info">
+          <div class="ep-size" id="batch-est-size">预计总大小：—</div>
+          <div class="ep-dims" id="batch-est-dims">—</div>
+          <div class="ep-note" id="batch-est-note">按当前格式与质量试编码估算</div>
+        </div>
       </div>
       <div class="field-label spaced">输出文件夹</div>
       <div class="input-row">
@@ -1361,13 +1677,14 @@
             <li>TIFF 8/16-bit、JPEG 8-bit、PNG 8/16-bit 导出（sRGB ICC，JPEG 质量 ≥95 时 4:4:4 无色度抽样）</li>
             <li>多张照片图库：原生多选导入 / 导入文件夹 / 多文件拖放与上传，每张独立保存设置，底部胶片条随时切换</li>
             <li>批量工作流：整个图库一键自动色阶 / 去色罩自动对齐，按各自设置批量导出并实时显示进度与逐张结果</li>
+            <li>本地手动修复（修复画笔 / 仿制图章）、真实裁剪 / 拉直 / 透视、历史记录与命名快照、虚拟副本与同卷参数继承、Export As 预览与预计文件大小</li>
           </ul>
         </fieldset>
         <fieldset class="grp">
           <legend>范围边界（未实现 / 近似）</legend>
           <ul class="about-list">
             <li>相机联机拍摄、Photoshop 3F 插件、Shell 扩展、FCRP 服务</li>
-            <li>灰尘 / 划痕自动修复（ApplyDust 不生效）</li>
+            <li>原版 ApplyDust 自动除尘未启用（已提供本地修复画笔 / 仿制图章手动修复，不含 AI 生成式补全）</li>
             <li>真实 848 实机扫描流程未验证；实机传输层按公开结构体实现，仅提供“检测实机”</li>
             <li>Contrast/Brightness、USM 映射、彩色降噪、Lightness 为合理重建（近似）</li>
             <li>外部 3D LUT 文件不自动载入；ARRI LogC3 / Cineon 中间片可导出后在 Resolve / 其他后期软件套 LUT</li>

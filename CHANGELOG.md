@@ -1,6 +1,100 @@
 # Changelog
 
-历史条目保留当时的 `1.4.x` 内部版本号；自 `4.8.9.1.3` 起，版本号开始使用哈苏原版 FlexColor 追加一位的版本线；Windows 沿用哈苏官方 Windows 最终版 4.8.9.1，macOS 沿用哈苏官方 macOS 最终版 4.8.13。当前版本为 Windows **`4.8.9.1.7`** / macOS **`4.8.13.6`**（Release **`v4.8.13.6`**）。所有日期为本地日期（UTC+8）。
+历史条目保留当时的 `1.4.x` 内部版本号；自 `4.8.9.1.3` 起，版本号开始使用哈苏原版 FlexColor 追加一位的版本线；Windows 沿用哈苏官方 Windows 最终版 4.8.9.1，macOS 沿用哈苏官方 macOS 最终版 4.8.13。当前版本为 Windows **`4.8.9.1.11`** / macOS **`4.8.13.10`**（已发布 GitHub Release `v4.8.13.10`）。所有日期为本地日期（UTC+8）。
+
+## [macOS 4.8.13.10 / Windows 4.8.9.1.11] — 2026-12-22
+
+**HSL / 目标调整 · 自动裁黑边 · 镜头与胶片特效 · 智能除尘 · 缩小体验 · Nik 借鉴**：按「保留原版哈苏 FlexColor 4.8 / Windows 7 经典老电脑外观，只现代化使用逻辑」的约定，本轮把工作重点放回 **3F 去色罩与胶片调整**主线，补齐此前列为“后续可加 / 暂缓”的能力，并修复缩小体验。Windows 版递增至 **`4.8.9.1.11`**、macOS 版递增至 **`4.8.13.10`**；本轮已推送 GitHub 并发布 Release `v4.8.13.10`：Windows 安装包 / 便携版随 Release 上传，macOS 双架构产物由 `Build macOS` 工作流构建后上传同一 Release。
+
+### 新增与改进
+
+- **HSL 颜色混合器（`fcr/effects.py`、新 `HSL` 标签页）**：8 个色段（红 / 橙 / 黄 / 绿 / 青 / 蓝 / 紫 / 洋红）+ 总控色相 / 饱和度 / 明亮度；带饱和度门限，中性灰与低饱和区域不会被色段误调（修正初版灰点污染）；参数进入非破坏 `FlexEdit.effects`，预览 / 缩略图 / 自动校正 / 导出 / 同卷继承统一生效。
+- **目标调整工具**：画布上的十字准星可直接在画面上拖动采样颜色或亮度 — 在 HSL 面板拖动即定位到对应色段并修改参数，在曲线面板拖动即新增 / 移动曲线控制点；`Esc` 退出；支持历史记录与状态同步。
+- **自动裁黑边 / 画幅边缘校正**：新增 `detect_borders` 与 `/api/crop/auto`，自动检测扫描边缘的黑边 / 白边并裁掉；修正初版对干净画面误裁 2 px 的 bug（只在检测到边框的方向内缩）；无黑边时给出 toast 且不写历史。
+- **镜头与胶片特效（新 `特效` 标签页）**：镜头畸变（桶形 / 枕形）与横向色差（RGB 通道径向缩放）；Structure 与 Glow；黑白胶片滤镜（全色 / 红 / 橙 / 黄 / 绿 / 蓝 / 红外近似）；胶片颗粒（单色 / 彩色，强度与大小）；暗角（数量 / 中点 / 羽化）。修正灰度二维图走镜头模块时维度坍缩的问题。
+- **智能除尘**：`_detect_dust_sign` 拆分亮 / 暗斑检测，高通正光晕不再与暗斑连成一片；灵敏度 0–100 可调、模式可选亮斑 / 暗斑 / 两者；按紧实度、长宽比、圆环能量、圆环亮度标准差与等效半径约束候选，按图像尺寸缩放半径 / 面积上限；支持一键清除（`/api/dust/detect`、`/api/dust/clear`）；逐张除尘点随同卷继承 effects 但不会被同卷复制覆盖。
+- **缩小体验修复**：画布缩放条 `#zoom-slider` 可直接设定 40%–150%（含刻度提示），`−` 按钮连续缩小可低于适应窗口并保持居中，滚轮以指针为锚点缩小不再跳动；实测 100% → 83% → 69% → 58%（低于 fit 64%）并居中，40% / 150% 与滚轮 40→37% 正常。
+- **DxO Nik Collection 6 借鉴**：仅查看本机安装目录 / 附带的公开说明与公开资料，确认本机装有 Nik 6 Analog Efex / Color Efex / Silver Efex / Dfine / Viveza / Perspective；将其“胶片颗粒 / 暗角 / 镜头光学修正 / 胶片黑白风格 / 结构对比 / 智能去尘”的模块化思路转化为本项目自研、无外部依赖的纯 Python / numpy 实现。未对 Nik、Photoshop 或像素蛋糕二进制做逆向，未复制任何第三方代码、素材或资源。
+- **经典外观与多语言**：沿用经典 FlexColor / Win7 皮肤、浅色 / 深色 / 自适应主题；新增 UI 与说明同步 8 种界面语言（含阿拉伯语 RTL），`i18n-data.js` 为 7 个目标语言 × 1327 条 strings + 13 blocks；新增 `.build/i18n_work/new_overrides_v489111.py` 人工校订 118 条（色段名、特效标签、长说明与 toast）。
+- **同卷与历史**：同卷保存 / 应用继承 `effects`（不继承逐张除尘点）；`HSL 目标调整` / `曲线目标调整` / `智能除尘` / `清除智能除尘` 等写入历史与撤销栈。
+
+### 测试与验证
+
+- **构建脚本修复**：`tools/build_windows_installer.py` 在编译前自动把 `Setup.cs` / `Uninstall.cs` 的显示版本与文件版本同步为当前 `__version__`（`AssemblyVersion` 保持四段），修复首次重建时安装包 PE 版本仍显示 `4.8.9.1.10` 的漏改问题。
+- **后端回归**：新增 `tests/test_effects_v489111.py`（15 项：normalize / merge / HSL 选择性 / 黑白 / Structure / Glow / 镜头 / 颗粒 / 暗角 / 合成亮暗斑检测与修补 / 黑边检测 / 16-bit 全流程 / HTTP fx、dust、crop、rolls）；全量 `pytest tests` → **136 passed, 2 skipped, 18 subtests passed**；按 CI 口径 `python -m unittest discover -s tests` → **138 tests OK（skipped=2）**。
+- **真实浏览器 UI**：`tools/ui_smoke.py` 缩小断言修正为 4 次点击（原为测试循环次数少 1 次，非产品 bug），最终 **86 / 86 通过**；`.build/ui_feat6_check.py` 新功能 UI 检查 **32 / 32 通过**（HSL 拖动采样、曲线目标新增点、缩小与居中、滑块、滚轮、深色主题、空边框 toast、智能除尘、自动裁边）；8 语言（含 RTL）实测新面板无漏译、无 JS 异常；`node --check app.js / i18n.js / i18n-data.js` 通过。
+- **版本与文档**：`fcr/__init__.py`（Windows `4.8.9.1.11` / macOS `4.8.13.10`）、`tools/version_info.txt`、`tools/build_macos.py`、`tools/macos_smoke.py`、`tests/test_library_modern.py`、`README.md` / `README.en.md`、`docs/ARCHITECTURE.md`、`docs/COMPATIBILITY.md`、`docs/3F_CAPABILITY_ROADMAP.md`、`SECURITY.md` 同步；历史条目保持原版本号。
+- **Windows 本地产物（4.8.9.1.11）**：重新构建 `FlexColor_Reborn_Setup_v4.8.9.1.11.exe`（52,465,664 B，SHA-256 `f91201b060232c8915bb427c645bc1cdf4fdd0ead0c9a74447a10dc9dd68ba37`）、`FlexColor_Reborn_Portable_v4.8.9.1.11.exe`（52,284,095 B，SHA-256 `bec3b6cb8dacb21f7a3065825a7645f8956182cd68eb6ba70dd469c60906c4c8`）、`FlexColor_Reborn_Portable_v4.8.9.1.11.zip`（52,225,701 B，SHA-256 `23cb22414f39d74a3c689b1519cc570eb5759ff18a0f15c24074c8d781892f39`，125 条目）。静默安装版、单文件便携版、文件夹便携版 E2E 全部通过（版本、新 HSL / FX / 自动裁边 / 除尘接口、裁剪 / 透视、修复、史册 / 快照、同卷参数、虚拟副本、Export As 预览与批量估算、真实单张 / 批量导出、原始预览、静默卸载清理）；PE 版本资源与 `/api/state` 均为 `4.8.9.1.11`。
+
+## [macOS 4.8.13.9 / Windows 4.8.9.1.10] — 2026-12-22
+
+**放大后直接拖动平移 · 3F 能力路线调研**：按「保留原版哈苏 FlexColor 4.8 / Windows 7 经典老电脑外观，只现代化使用逻辑」的约定，调整画布缩放 / 平移手势；同时围绕「3F 去色罩与调整」主线，参考 Adobe Camera Raw / Photoshop、像素蛋糕公开文档与 GitHub darktable / RawTherapee / ART / NegPy 公开资料，整理下一阶段能力清单。Windows 版递增至 **`4.8.9.1.10`**、macOS 版递增至 **`4.8.13.9`**；本轮按要求不推送 GitHub、不创建 Release，Windows 安装包 / 便携版在本地重新构建并验收，macOS 产物待下次发布时由 `Build macOS` 工作流构建。
+
+### 新增与改进
+
+- **放大后左键直接拖动平移**：`layoutStage` 通过 `#viewport-scroll` 是否出现滚动溢出判断画面是否可平移（`state.canPan` + `body.canvas-pannable`）。适应窗口、无溢出时左键拖动仍是框选放大；放大到超出视口后，左键直接拖动平移画面（无需按空格或中键），光标显示抓取手形，拖动中显示握住手形。
+- **Shift + 拖动保留框选放大**：可平移状态下按住 `Shift` 拖动仍显示选区并继续放大，不会误触发平移；空格 / 中键平移、滚轮以指针为锚点缩放、双击切换适应 / 100%、`Esc` 取消框选全部保留。
+- **不抢占专用交互**：修复画笔、仿制图章、裁剪、灰点吸管 / 灰点标记拖动、分屏手柄、对比条按钮与表单控件仍优先响应，不被新的拖动手势覆盖。
+- **多语言同步**：缩放 tooltip 更新为新手势说明，并同步 zh-TW / en / ja / ar / fr / ru / es 七种目标语言；`i18n-data.js` 重建为 7 个目标语言 × 1212 条 strings + 13 blocks，无结构警告。
+- **3F 能力路线调研**：新增 [`docs/3F_CAPABILITY_ROADMAP.md`](docs/3F_CAPABILITY_ROADMAP.md)，基于公开文档与 GitHub 开源实现整理，优先建议：溢出 / 阴影预警 + 片基自动采样、局部蒙版调整、密度域印相曲线、调整栈选择性复制 / 粘贴 / 同卷同步；后续为 HSL、目标调整、自动裁黑边。本轮只做调研清单，未堆叠实现未确认的新功能。
+
+### 测试与验证
+
+- **真实浏览器 UI 冒烟**：`tools/ui_smoke.py` 由 83 项增至 **85 项**，新增「放大后左键直接拖动平移（无需空格，滚动位移与光标状态）」与「放大后 Shift + 拖动框选放大」两项真实 CDP 手势断言；Windows 11 + Edge headless **85 / 85 通过**，无未捕获 JS 异常。
+- **语法与回归**：`node --check app.js / i18n.js / i18n-data.js` 通过；`tools/ui_smoke.py` `py_compile` 通过；后端 `pytest tests` 及五大功能 / 八语言浏览器检查结果见本轮验证记录与 `docs/COMPATIBILITY.md` 5.2 节。
+- **文档与版本**：`fcr/__init__.py`、Windows PE 版本资源、安装 / 卸载脚本、macOS 构建与冒烟脚本、测试、`README.md` / `README.en.md`、`CHANGELOG.md`、`docs/COMPATIBILITY.md`、`docs/ARCHITECTURE.md`、`SECURITY.md` 版本同步；4.8.9.1.9 发布记录与历史报告保持为历史条目。
+- **Windows 本地产物（4.8.9.1.10）**：重新构建 `FlexColor_Reborn_Setup_v4.8.9.1.10.exe`（52,399,104 B，SHA-256 `3c39dd6f956a882366a80c601b662c4be93d437abf1a2602cd70ea5a35294a23`）、`FlexColor_Reborn_Portable_v4.8.9.1.10.exe`（52,221,313 B，SHA-256 `30ec3b14d2d4d7837678042770f4697582e1ecaae235a5f26e50d1fec7a87e49`）、`FlexColor_Reborn_Portable_v4.8.9.1.10.zip`（52,158,580 B，SHA-256 `9bda92618a8324afe9a0f68a67fc99ae76db56d58f78bb0fd84eea7af48344a4`，125 条目）。静默安装版、单文件便携版、文件夹便携版 E2E 全部通过（版本、新平移资源 token、裁剪 / 透视、修复、史册 / 快照、同卷参数、虚拟副本、Export As 预览与批量估算、真实单张 / 批量导出、原始预览、静默卸载清理）；PE 版本资源与 `/api/state` 均为 `4.8.9.1.10`。
+- **截图隐私**：34 张当前界面 / 功能截图重拍并遮盖底部状态栏与关于对话框中的个人路径；安装 / 卸载向导 3 张保留。
+
+## [macOS 4.8.13.8 / Windows 4.8.9.1.9] — 2026-12-22
+
+**Photoshop 风格五大功能 · 修复画笔 / 史册 / 真实裁剪 / Export As / 非破坏调整栈**：按「保留原版哈苏 FlexColor 4.8 / Windows 7 经典老电脑外观，只现代化使用逻辑」的约定，本地完成五项新功能及收尾。Windows 版递增至 **`4.8.9.1.9`**、macOS 版递增至 **`4.8.13.8`**；本轮按要求不推送 GitHub、不创建 Release，Windows 安装包 / 便携版已在本地重新构建并验收，macOS 产物待下次发布时由 `Build macOS` 工作流构建。
+
+### 新增与改进
+
+- **灰尘 / 划痕修复**：新增 `fcr/retouch.py` 与「修复」标签页。修复画笔采用环带匹配 + 内容感知补丁 + 羽化融合；仿制图章采用可移动取样点的固定偏移 donor；支持笔刷大小 / 不透明度、撤销最后一笔、清空全部，画布显示笔刷圆环与取样点叠加层，笔划随 `FlexEdit` 持久化。
+- **History 历史面板与命名快照**：新增 `/api/history/undo|redo|jump`、`/api/snapshots/save|apply|delete`、`/api/library/virtual-copy`；每张照片最多 30 步历史与 30 个命名快照，虚拟副本 id 形如 `<hash>~vcN`，共享源文件且拥有独立调整 / 历史；胶片条显示「副本 N」徽标。
+- **真实裁剪、拉直与透视校正**：新增 `fcr/geometry.py` 与 `/api/crop/apply|reset`；旋转拉直自动缩放裁边不露黑角（约 3 px 安全边距），垂直 / 水平梯形透视，画布内拖动裁剪框、重置与实时输出像素尺寸；裁剪范围以拉直 + 透视后画幅的 0..1 归一化坐标记录。
+- **Export As 预览与预计文件大小**：新增 `/api/export/preview|estimate`；输出页展示导出预览与当前格式 / 位深 / 质量 / 尺寸的预计大小；批量导出弹窗显示整批总大小估算；JPEG 固定 8-bit 并提示 16-bit 请选择 TIFF 或 PNG。
+- **非破坏调整栈 / 同卷参数继承**：新增 `fcr/edits.py`（`FlexEdit` 与统一 `apply_all`）与 `fcr/rolls.py`（`out/roll_presets.json`）；预览、实时预览、缩略图、批量自动校正与导出主路径全部接入 `apply_all`；`FlexEdit` 随图库 / 3F 持久化；同卷参数继承不覆盖目标自身的 `FlexEdit` 与分辨率，支持保存 / 应用 / 删除。
+- **多语言收口**：`new_overrides_v48919.py` 收录 204 条人工八语覆盖，`i18n-data.js` 重建为 7 个目标语言 × 1211 条 strings + 13 blocks；修复模板占位符递归翻译、空列表中文残留、相邻占位符歧义、法语导出按钮文字截断。
+
+### 修复
+
+- 旋转 / 透视双三次核采样到黑角导致边缘过冲：`geometry.rotate_scale` 增加约 3 px 安全边距。
+- 仿制图章整块夹取导致 donor 漂移：`retouch._apply_one` 改为逐像素固定偏移 donor + valid 掩码。
+- 镜像 + 裁剪时原片对比错位：`_refresh_raw_preview_geometry` cache key 纳入 Mirror，并先镜像原片再套几何。
+- 修复 / 裁剪模式误触画布框选放大：`onCanvasZoomPointerDown` 对 `state.tool` / `state.densityPicker` 早退。
+- 图库重建丢失虚拟副本 / 历史 / 快照：`_load_library` 保留并从 `library_id` 恢复，增加上限清洗与节流保存定时尾写。
+- 模板占位符前导空白导致漏译：`i18n.js` 的 `translateCore` 递归翻译前剥离首尾空白。
+
+### 测试与验证
+
+- **单元测试**：Windows 11 本机 `pytest tests` → **124 passed, 2 skipped, 18 subtests passed**（`tests/test_features_v48919.py` 7 项及 `test_library_modern.py`、`test_web.py` 扩展）。
+- **真实浏览器**：`tools/ui_smoke.py` **83 / 83 通过**；五大功能检查 `.build/ui_feat5_check.py` **31 passed, 0 failed**；八语言新功能面板漏译检查 **0 处**；`node --check app.js / i18n.js` 通过。
+- **截图**：`assets/screenshots/` 共 **37 张**：34 张 `4.8.9.1.9` 当前界面与功能截图（新增 `25_crop_angle.png`、`26_crop_result.png`、`27_repair_heal.png`、`28_repair_clone.png`、`29_history_panel.png`、`30_history_snapshots.png`、`31_virtual_copy.png`、`32_export_as_preview.png`、`33_batch_estimate.png`、`34_crop_dark.png`）+ 3 张安装 / 卸载向导截图；个人路径已遮盖。
+- **Windows 产物（4.8.9.1.9）**：重新构建 `FlexColor_Reborn_Setup_v4.8.9.1.9.exe`（52,392,448 B，SHA-256 `206dea2220f45ba6dd1745ab88594c8e047155b3276fe9390116ce6eff4c4ad4`）、`FlexColor_Reborn_Portable_v4.8.9.1.9.exe`（52,220,008 B，SHA-256 `853ec9b7ed6f753c82b8570aef7439a260ebe0e220ecfc3c79d91bb005e3055c`）、`FlexColor_Reborn_Portable_v4.8.9.1.9.zip`（52,155,788 B，SHA-256 `650d2c9a6b52b2e805c6e62581e10238f6443f900c1fe2cae989443e0ab36a8a`，125 条目 ZIP 完整性与顶层目录校验通过）；PE 版本资源均为 `4.8.9.1.9`。静默安装版、单文件便携版、文件夹便携版 E2E 均通过，验证版本、裁剪 / 透视、修复笔刷、历史 / 快照、同卷参数、虚拟副本、Export As 预览与批量估算、真实单张 / 批量导出与原始预览；静默卸载后目录与卸载注册表项清理干净。
+- **macOS（4.8.13.8）**：按要求本轮不推送、不触发 CI；已同步 `fcr/__init__.py`、`tools/build_macos.py`、`tools/macos_smoke.py` 与文档中的版本号，macOS 双架构安装包待下次明确发布时构建并验收。
+
+## [macOS 4.8.13.7 / Windows 4.8.9.1.8] — 2026-12-22
+
+**画布直接框选缩放 · 指针锚点滚轮缩放 · 空格拖动平移**：按「保留原版哈苏 FlexColor 4.8 / Windows 7 经典老电脑外观，只现代化使用逻辑」的约定，把缩放从右键菜单 / 按钮升级为直接画布手势。Windows 版递增至 **`4.8.9.1.8`**、macOS 版递增至 **`4.8.13.7`**；本轮按要求不推送 GitHub、不创建 Release，Windows 安装包 / 便携版已在本地重新构建并验收，macOS 产物待下次发布时由 `Build macOS` 工作流构建。
+
+### 新增与改进
+
+- **画布左键框选放大**：在照片上按住左键拖出选区，实时显示选区框与目标倍率标签（`#zoom-marquee` / `#zoom-marquee-label`）；松开后按选区尺寸计算目标倍率并自动把选区中心滚动到视口中心（上限 600%，下限适应窗口）。小于 6 px 的误触忽略，`Esc` 取消框选；取样灰点、拖动灰点标记、分屏分割线、对比条按钮、右键菜单与空格平移均不被抢占。
+- **滚轮以指针为锚点缩放**：预览区滚轮缩放（`onCanvasWheel`），通过缩放前记录指针下的归一化画面坐标、布局后回滚滚动条实现锚点稳定；从适应窗口缩小方向滚轮保持适应，放大后反向滚轮回到适应窗口。指针缩放、按钮缩放（`setZoom` / `zoomBy`）与右键菜单缩放均保持视口中心锚点。
+- **空格 / 中键拖动平移与双击切换**：放大后按住空格拖动（`spacePan` + `beginPanDrag` / `endPanDrag`）或按住鼠标中键拖动平移画面，松手恢复十字光标；画布双击在适应窗口与 100% 之间切换（`onCanvasDblClick`，从适应进入 100% 时以双击位置为锚点）。`Esc`、窗口失焦与指针取消均会清理拖动状态。
+- **八语言与经典外观**：`index.html` 预览缩放 tooltip 更新为手势说明并同步 zh-TW / en / ja / ar / fr / ru / es 七种目标语言（`i18n-data.js` 7 × 1005 条 strings + 13 blocks）；新增 `.zoom-marquee` / `.zoom-marquee-label` 与 `body.canvas-panning` 抓取光标，沿用经典 Win7 虚线框与浅灰标签样式，不改整体 UI 结构。
+- **测试**：`tools/ui_smoke.py` 新增 4 项真实 CDP 鼠标 / 键盘检查（框选选区与倍率标签、松开放大并居中、空格拖动平移、滚轮锚点缩放并回到适应窗口、双击切换适应 / 100%），由 79 项增至 **83 项**；`tests/test_library_modern.py` 扩展静态契约 token；`assets/screenshots/` 新增 `23_zoom_marquee.png`、`24_zoom_box_result.png`（共 27 张：24 张当前界面 + 3 张安装 / 卸载向导截图）。
+
+### 测试与验证
+
+- **单元测试**：Windows 11 本机 `pytest tests` → **110 passed, 2 skipped**（112 项）；`tests/test_library_modern.py` 8 项全部通过；`node --check` 通过 `app.js`、`i18n.js`、`i18n-data.js`。
+- **真实浏览器 UI 冒烟**：`tools/ui_smoke.py` → **83 / 83 通过**，无未捕获 JS 异常，24 张当前 `4.8.9.1.8` 界面截图；框选选区宽 225 × 高 169 px、目标倍率 259%，松开后选区中心与视口中心偏差 < 1 px，空格拖动滚动量 +70 / +45 px，滚轮缩放锚点偏差 ≤ 1 px，双击 100% ↔ 适应均通过。
+- **多语言**：无头 Edge 八语言 E2E 输出 `E2E OK`；`i18n-data.js` 为 7 个目标语言 × 1005 条 strings + 13 个 blocks；新缩放提示七种语言逐条核对。
+- **Windows 产物（4.8.9.1.8）**：重新构建 `FlexColor_Reborn_Setup_v4.8.9.1.8.exe`（52,285,952 B，SHA-256 `aad74a56e65cc28769aa0bcc53538a7000e5db6bf53eb1cb8b000e4ef28b6b07`）、`FlexColor_Reborn_Portable_v4.8.9.1.8.exe`（52,119,499 B，SHA-256 `5ee5c7b9d2ef2b0c2d33fe39b9affe5a7ae25bce1fdba2bb81dadabc202928a7`）、`FlexColor_Reborn_Portable_v4.8.9.1.8.zip`（52,050,714 B，SHA-256 `ebbd1e969192c027cc817767feb3f12d336b81ca6954e13670a3e30cbea3d664`，125 条目 ZIP 完整性与顶层目录校验通过）；PE 版本资源均为 `4.8.9.1.8`。静默安装版、单文件便携版、文件夹便携版 E2E 均通过，验证版本、缩放静态资源、i18n、图库标记、单张 / 批量导出与原始预览；静默卸载后目录与卸载注册表项清理干净。
+- **macOS（4.8.13.7）**：按要求本轮不推送、不触发 CI；已同步 `fcr/__init__.py`、`tools/build_macos.py`、`tools/macos_smoke.py` 与文档中的版本号，macOS 双架构安装包待下次明确发布时构建并验收。
 
 ## [macOS 4.8.13.6 / Windows 4.8.9.1.7] — 2026-12-22
 

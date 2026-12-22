@@ -106,11 +106,11 @@ class ModernLibraryHttpTests(unittest.TestCase):
     def test_01_initial_state_static_contract_and_version(self):
         status, st = get_json(self.base + "/api/state")
         self.assertEqual(status, 200)
-        expected_version = "4.8.13.6" if sys.platform == "darwin" else "4.8.9.1.7"
+        expected_version = "4.8.13.10" if sys.platform == "darwin" else "4.8.9.1.11"
         self.assertEqual(__version__, expected_version)
         self.assertEqual(st["app"]["version"], expected_version)
-        self.assertEqual(version_for_platform("darwin"), "4.8.13.6")
-        self.assertEqual(version_for_platform("win32"), "4.8.9.1.7")
+        self.assertEqual(version_for_platform("darwin"), "4.8.13.10")
+        self.assertEqual(version_for_platform("win32"), "4.8.9.1.11")
         self.assertEqual(st["library_count"], 1)
         self.assertEqual(st["active_id"], st["library"][0]["id"])
         self.assertTrue(st["library"][0]["active"])
@@ -149,7 +149,8 @@ class ModernLibraryHttpTests(unittest.TestCase):
                        'data-compare="split"', 'data-compare="developed"',
                        'data-cmd="before"', 'data-cmd="split"',
                        'id="fs-filter"', 'id="fs-sort"', 'id="fs-scroll-left"',
-                       'id="fs-scroll-right"', 'id="ctx-menu"'):
+                       'id="fs-scroll-right"', 'id="ctx-menu"',
+                       'id="zoom-marquee"', 'id="zoom-marquee-label"'):
             self.assertIn(marker, html, marker)
         # 经典 Win7/FlexColor 视觉契约：浅灰面板、Aero 蓝标题栏、经典凸起按钮、白底直方图
         for token in ("--face: #f0f0f0", "body.classic-ui #app.app-window",
@@ -158,6 +159,7 @@ class ModernLibraryHttpTests(unittest.TestCase):
                       ".compare-bar", ".compare-original", ".compare-btn",
                       ".ctx-menu", ".ctx-item", ".ctx-row", ".ctx-mark-btns",
                       ".fs-rating", ".fs-flag", ".fs-exported", ".fs-label-dot",
+                      ".zoom-marquee", ".zoom-marquee-label", "body.canvas-panning",
                       ".fs-filter-btn", ".fs-sort-wrap",
                       'html[data-theme="dark"] .ctx-menu', 'html[dir="rtl"] .ctx-item'):
             self.assertIn(token, css, token)
@@ -180,6 +182,8 @@ class ModernLibraryHttpTests(unittest.TestCase):
                          "openContextMenu", "closeContextMenu", "handleCtxAction", "ctxMarksHtml",
                          "fsVisibleLibrary", "setFsFilter", "setFsSort", "markLibraryItem",
                          "scrollFilmstrip",
+                         "onCanvasZoomPointerDown", "onCanvasWheel", "onCanvasDblClick",
+                         "zoomTargetForBox", "spacePan", "beginPanDrag",
                          "e.code === 'Backslash'", "data-ctx-mark"):
             self.assertIn(js_token, js, js_token)
         # 灰点吸管：仪表盘样式、深色覆盖与原理帮助均存在

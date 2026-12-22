@@ -123,7 +123,12 @@
       if (!consumed) continue;
       const vals = [];
       for (let i = 1; i < m.length; i++) {
-        vals.push(translateCore(m[i] || '', depth + 1));
+        const part = m[i] || '';
+        const lead = (part.match(/^\s*/) || [''])[0];
+        const trail = (part.match(/\s*$/) || [''])[0];
+        const end = Math.max(lead.length, part.length - trail.length);
+        const mid = part.slice(lead.length, end);
+        vals.push(lead + (mid ? translateCore(mid, depth + 1) : '') + trail);
       }
       let out = formatTemplate(p.tmpl, vals);
       const rest = text.slice(consumed);

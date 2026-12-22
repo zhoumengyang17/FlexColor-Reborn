@@ -16,9 +16,9 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("卸载 FlexColor Reborn")]
 [assembly: AssemblyProduct("FlexColor Reborn")]
 [assembly: AssemblyCompany("FlexColor Reborn (Clean-room)")]
-[assembly: AssemblyInformationalVersion("4.8.9.1.7")]
+[assembly: AssemblyInformationalVersion("4.8.9.1.11")]
 [assembly: AssemblyVersion("4.8.9.1")]
-[assembly: AssemblyFileVersion("4.8.9.1.7")]
+[assembly: AssemblyFileVersion("4.8.9.1.11")]
 
 namespace FlexColorUninstall
 {
@@ -288,7 +288,7 @@ namespace FlexColorUninstall
             sub.Location = new Point(88, 48);
             sub.Size = new Size(390, 24);
             sub.ForeColor = Color.FromArgb(70, 70, 70);
-            sub.Text = "从本机移除 FlexColor Reborn 4.8.9.1.7 及快捷方式。";
+            sub.Text = "从本机移除 FlexColor Reborn 4.8.9.1.11 及快捷方式。";
             header.Controls.Add(sub);
 
             Label msg = new Label();
