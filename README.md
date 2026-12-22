@@ -152,7 +152,7 @@ macOS 版与 Windows 版是**同一个程序**的 macOS 原生打包（macOS 应
 | [`FlexColor_Reborn_v4.8.13.14_macOS_x64.dmg`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v4.8.13.14_macOS_x64.dmg) | Intel Mac | 同上 |
 | [`FlexColor_Reborn_v4.8.13.14_macOS_arm64.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v4.8.13.14_macOS_arm64.zip) / [`..._x64.zip`](https://github.com/zhoumengyang17/FlexColor-Reborn/releases/latest/download/FlexColor_Reborn_v4.8.13.14_macOS_x64.zip) | 对应架构 | 解压得到 `FlexColor Reborn.app`，拖入「应用程序」 |
 
-系统要求：macOS 11 Big Sur 或更新版本（arm64 包需要 Apple Silicon；Intel 包为 x86_64 原生）。应用自带 Python 运行时、Web 资源与示例，**无需安装 Python、Homebrew 或任何依赖**。Release 的 macOS 安装包同时内置 AI 强力除尘三件套离线组件（Node.js 24 运行时要求 macOS 13.5 Ventura 或更新版本；macOS 11–13.4 仍可运行主程序与全部常规功能，AI 除尘在旧系统上不可用）。
+系统要求：macOS 11 Big Sur 或更新版本（arm64 包需要 Apple Silicon；Intel 包为 x86_64 原生）。应用自带 Python 运行时、Web 资源与示例，**无需安装 Python、Homebrew 或任何依赖**。Release 的 macOS 安装包同时内置 AI 强力除尘三件套离线组件（上游 Node.js 24 与原生模块 `image-codec` / `filmdust.node` 要求 macOS 14 Sonoma 或更新版本；macOS 11–13 仍可运行主程序与全部常规功能，AI 除尘在旧系统上不可用）。
 
 1. **首次打开（Gatekeeper）**：本项目没有 Apple Developer ID 付费签名证书，`.app` 使用 ad-hoc 签名。首次打开时在 Finder 中**右键点击 `FlexColor Reborn.app` →「打开」→ 再点「打开」**；或者在终端执行一次：
    ```bash
@@ -180,7 +180,7 @@ python tools/macos_smoke.py "dist/FlexColor Reborn.app"
 # 产物：dist/FlexColor Reborn.app、dist/FlexColor_Reborn_v4.8.13.14_macOS_<arch>.zip/.dmg
 ```
 
-> 说明：macOS 产物必须由 macOS 上的 PyInstaller 构建，Windows 开发机无法交叉编译 `.app`；仓库的 `.github/workflows/build-macos.yml` 会在两种架构的 runner 上自动执行单元测试、构建、ad-hoc 签名与无浏览器冒烟测试并上传产物。为兼容 macOS 11.0，工作流按架构强制安装最低部署目标的 NumPy 2.5.5 wheel（arm64 使用 `macosx_11_0_arm64`，x64 使用 `macosx_10_13_x86_64`）；`tools/build_macos.py` 会逐个检查 `.app` 内全部 Mach-O 的最低系统版本：主程序二进制不得高于 `Info.plist` 中 `LSMinimumSystemVersion=11.0`，内置 AI 组件的可选运行时（`seed/components`，Node.js 24）单独按 macOS 13.5 上限校验。
+> 说明：macOS 产物必须由 macOS 上的 PyInstaller 构建，Windows 开发机无法交叉编译 `.app`；仓库的 `.github/workflows/build-macos.yml` 会在两种架构的 runner 上自动执行单元测试、构建、ad-hoc 签名与无浏览器冒烟测试并上传产物。为兼容 macOS 11.0，工作流按架构强制安装最低部署目标的 NumPy 2.5.5 wheel（arm64 使用 `macosx_11_0_arm64`，x64 使用 `macosx_10_13_x86_64`）；`tools/build_macos.py` 会逐个检查 `.app` 内全部 Mach-O 的最低系统版本：主程序二进制不得高于 `Info.plist` 中 `LSMinimumSystemVersion=11.0`，内置 AI 组件（`seed/components`，含 Node.js 24 与原生模块 `image-codec` / `filmdust.node`）单独按 macOS 14.0 上限校验。
 
 ### macOS 4.8.13.14 / Windows 4.8.9.1.15 当前发布记录（2026-12-23）
 

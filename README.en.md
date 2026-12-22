@@ -39,7 +39,7 @@ are included, linked, or redistributed.**
 - **macOS Intel**: `FlexColor_Reborn_v4.8.13.14_macOS_x64.dmg` / `.zip`.
 - **Source**: `FlexColor-Reborn-v4.8.13.14-Source.zip`; all SHA-256 checksums are in `SHA256SUMS.txt` on the Release page.
 
-The macOS build is the same clean-room workbench with the same classic Hasselblad FlexColor / Windows 7 look and full feature set (3F/TIFF import, 14-bit pipeline, Cineon orange-mask removal, gray-point picker, HSL colour mixer, on-canvas target adjustments, auto border crop, lens/film effects, smart dust removal, repair/crop/history, developed-vs-original comparison, Camera Raw–style context menus, PixCake-style filmstrip cards, light/dark/auto theme, 8-language UI, library marks and batch export, Flextight 848 simulator). It ships as a native `.app` with Apple Silicon (arm64) and Intel (x64) builds, uses `~/Library/Application Support/FlexColor Reborn` for data, `osascript` native file/folder pickers, POSIX single-instance locking, `defaults read -g AppleInterfaceStyle` for the auto theme, and ⌘O / ⌘S / ⌘E shortcuts. The app is ad-hoc signed (no Developer ID): on first launch right-click → Open, or run `xattr -dr com.apple.quarantine "/Applications/FlexColor Reborn.app"`. Real Flextight 848 SCSI hardware transfer remains Windows-only. Both release architectures bundle the offline AI Deep Dust Removal components alongside the Python runtime; macOS 11 Big Sur+ runs the full core app, while the bundled Node.js 24 AI runtime requires macOS 13.5 Ventura or newer. Build with `python tools/build_macos.py --arch arm64|x64 --bundle-ai` on macOS (see `.github/workflows/build-macos.yml`).
+The macOS build is the same clean-room workbench with the same classic Hasselblad FlexColor / Windows 7 look and full feature set (3F/TIFF import, 14-bit pipeline, Cineon orange-mask removal, gray-point picker, HSL colour mixer, on-canvas target adjustments, auto border crop, lens/film effects, smart dust removal, repair/crop/history, developed-vs-original comparison, Camera Raw–style context menus, PixCake-style filmstrip cards, light/dark/auto theme, 8-language UI, library marks and batch export, Flextight 848 simulator). It ships as a native `.app` with Apple Silicon (arm64) and Intel (x64) builds, uses `~/Library/Application Support/FlexColor Reborn` for data, `osascript` native file/folder pickers, POSIX single-instance locking, `defaults read -g AppleInterfaceStyle` for the auto theme, and ⌘O / ⌘S / ⌘E shortcuts. The app is ad-hoc signed (no Developer ID): on first launch right-click → Open, or run `xattr -dr com.apple.quarantine "/Applications/FlexColor Reborn.app"`. Real Flextight 848 SCSI hardware transfer remains Windows-only. Both release architectures bundle the offline AI Deep Dust Removal components alongside the Python runtime; macOS 11 Big Sur+ runs the full core app, while the bundled Node.js 24 AI runtime and its native modules (`image-codec`, `filmdust.node`) require macOS 14 Sonoma or newer. Build with `python tools/build_macos.py --arch arm64|x64 --bundle-ai` on macOS (see `.github/workflows/build-macos.yml`).
 
 ## What it is
 
@@ -348,8 +348,8 @@ wheel built for the lowest deployment target of each architecture
 (`macosx_11_0_arm64` for arm64, `macosx_10_13_x86_64` for x64). `build_macos.py`
 checks every bundled Mach-O and aborts if any main-program binary requires a
 macOS version higher than `LSMinimumSystemVersion=11.0`; the optional bundled AI
-runtime under `seed/components` (Node.js 24) is checked separately against
-macOS 13.5, the minimum for the Node 24 prebuilt macOS binaries. Combined `SHA256SUMS.txt` files can
+runtime under `seed/components` (Node.js 24 plus native `image-codec` / `filmdust.node`)
+is checked separately against macOS 14.0, the minimum reported by those upstream Mach-O binaries. Combined `SHA256SUMS.txt` files can
 be generated with `python tools/make_checksums.py --out SHA256SUMS.txt ...`,
 which always writes LF line endings.
 

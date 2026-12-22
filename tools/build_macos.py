@@ -36,9 +36,9 @@ BUNDLE_ID = "io.github.zhoumengyang17.flexcolor-reborn"
 # 与 .github/workflows/build-macos.yml 中 NumPy wheel 的最低平台标签保持一致：
 # arm64 使用 macosx_11_0_arm64，x64 使用 macosx_10_13_x86_64（整体声明 11.0）。
 MIN_MACOS = "11.0"
-# 可选内置 AI 除尘组件使用官方 Node.js 24 运行时；Node 24 预编译 macOS 二进制要求 macOS 13.5+。
-# 主程序仍支持 macOS 11.0，仅内置 AI 运行时部分允许到 13.5；未内置（在线安装）时无此限制。
-AI_COMPONENTS_MIN_MACOS = "13.5"
+# 可选内置 AI 除尘组件含官方 Node.js 24 与原生模块；实测上游 image-codec 与 filmdust.node 最低要求 macOS 14.0。
+# 主程序仍支持 macOS 11.0，仅内置 AI 运行时部分允许到 14.0；未内置（在线安装）时无此限制。
+AI_COMPONENTS_MIN_MACOS = "14.0"
 
 sys.path.insert(0, str(ROOT))
 from fcr import __version__  # noqa: E402

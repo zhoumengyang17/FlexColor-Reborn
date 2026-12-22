@@ -110,7 +110,7 @@
 | 图库与批量任务 | ✅ | 图库条目 id=`sha1(normcase resolved path)[:12]`；文件夹递归导入上限 5000；移除/清空只改索引不删源文件；批量导出重名自动加 `_2`、`_3` 不覆盖；批量任务串行执行，期间可经无锁 `/api/progress` 查询进度 |
 | 并发 | ✅ | `ThreadingHTTPServer` + `RLock`，操作串行；没有多用户/多会话隔离 |
 | 超大 3F（>1 亿像素）的内存占用 | ⚠️ | 交互打开只取轻量预览（IFD2 / IFD0 抽样），不载入整幅 raw；导出/另存 3F 时才懒加载整幅 raw 并缓存（uint16，2 字节/样本），1.2 亿像素约 0.7 GB，全分辨率显影/导出可能另占数 GB 内存 |
-| Windows / macOS / Linux | ✅ | 模拟器、3F、显影、Web、CLI 全平台；macOS 提供 arm64 / x64 原生 `.app` / `.dmg` / `.zip` 安装包（macOS 4.8.13.14 / Windows 4.8.9.1.15 为当前 GitHub 最新 Release `v4.8.13.14` 对应版本，Windows 与 macOS 双架构均已构建发布；核心程序最低 macOS 11.0，内置 AI 组件（Node.js 24）要求 macOS 13.5+）：`fcr/desktop.py` 使用 `~/Library/Application Support/FlexColor Reborn` 与 POSIX 文件锁，`fcr/dialogs.py` 用 `osascript` 原生多选文件/文件夹，系统主题读取 `defaults read -g AppleInterfaceStyle`，快捷键 ⌘O/⌘S/⌘E；ad-hoc 签名，首次打开需右键打开或移除 quarantine；`win_scsi.py` 实机 SCSI 传输仅 Windows |
+| Windows / macOS / Linux | ✅ | 模拟器、3F、显影、Web、CLI 全平台；macOS 提供 arm64 / x64 原生 `.app` / `.dmg` / `.zip` 安装包（macOS 4.8.13.14 / Windows 4.8.9.1.15 为当前 GitHub 最新 Release `v4.8.13.14` 对应版本，Windows 与 macOS 双架构均已构建发布；核心程序最低 macOS 11.0，内置 AI 组件（Node.js 24 与原生 `image-codec` / `filmdust.node`）要求 macOS 14.0+）：`fcr/desktop.py` 使用 `~/Library/Application Support/FlexColor Reborn` 与 POSIX 文件锁，`fcr/dialogs.py` 用 `osascript` 原生多选文件/文件夹，系统主题读取 `defaults read -g AppleInterfaceStyle`，快捷键 ⌘O/⌘S/⌘E；ad-hoc 签名，首次打开需右键打开或移除 quarantine；`win_scsi.py` 实机 SCSI 传输仅 Windows |
 | 在 Windows 上以中文路径工作 | ✅ | 全链路 `pathlib` + UTF-8；实测中文与含空格路径正常 |
 
 ## 5. 已实测环境与结果
@@ -133,7 +133,7 @@
 - **真实离线 E2E**：静默安装 4.8.9.1.15 后，以全新数据目录分别运行安装版、单文件便携版、文件夹便携版：均自动释放 269 个文件、`/api/dust/ai/status` 返回 `installed=true` / `installed_release=pureneg-cbcc9fc825ba-v1` / `provider=directml` / `model_format=onnx`；在 `FCR_PURENEG_AUTO_UPDATE=0` 离线条件下 `POST /api/dust/ai/detect` 三路全部成功检出并修复 **51 处 / 32,386 像素**；卸载后应用目录与 HKCU 卸载项清理干净。
 - **Windows 发布产物（4.8.9.1.15）**：
   - `FlexColor_Reborn_Setup_v4.8.9.1.15.exe`（约 173 MB）、`FlexColor_Reborn_Portable_v4.8.9.1.15.exe`（约 173 MB）、`FlexColor_Reborn_Portable_v4.8.9.1.15.zip`（约 173 MB）；SHA-256 见 Release 附件 `SHA256SUMS.txt`。
-- **macOS 发布产物（4.8.13.14）**：`Build macOS` 工作流在 `macos-latest`（arm64）与 `macos-15-intel`（x64）上以 `--bundle-ai` 构建 `.dmg` / `.zip`，执行 ad-hoc 签名、无头冒烟与首次启动内置组件释放检查（`/api/dust/ai/status` 为 `installed=true` / `pureneg-cbcc9fc825ba-v1`）；校验值见 `SHA256SUMS_macOS_arm64.txt` / `SHA256SUMS_macOS_x64.txt`。主程序最低 macOS 11.0，内置 AI 运行时要求 macOS 13.5+。
+- **macOS 发布产物（4.8.13.14）**：`Build macOS` 工作流在 `macos-latest`（arm64）与 `macos-15-intel`（x64）上以 `--bundle-ai` 构建 `.dmg` / `.zip`，执行 ad-hoc 签名、无头冒烟与首次启动内置组件释放检查（`/api/dust/ai/status` 为 `installed=true` / `pureneg-cbcc9fc825ba-v1`）；校验值见 `SHA256SUMS_macOS_arm64.txt` / `SHA256SUMS_macOS_x64.txt`。主程序最低 macOS 11.0，内置 AI 运行时要求 macOS 14.0+。
 
 ### 5.3 macOS 4.8.13.11 / Windows 4.8.9.1.12 验证（历史）
 
